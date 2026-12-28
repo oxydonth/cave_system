@@ -10,6 +10,11 @@ The number is the moment of ``days.txt`` at which the value was first seen; a va
 there from the block's first moment and never changed, and ``-`` means it was gone. ``[0]`` is the
 first item of a list. In the download a mark says what the person gets of it: ``note_download``.
 
+What repeats is written once: what came at one moment and stayed (``05 a: 1; b: 2``), or was there
+between two (``05 to 08 a: 1``), shares a row, and rooms with the same values at the same moments
+share a name, ``rooms.(den|study).dry``. A moment has no year and no seconds that are 0
+(``01-07T09:00Z``).
+
 Nothing is written that differs from one run to the next: moments are rounded to the second (the
 simulated clock moves in microseconds past each timer), figures to three decimals (the rest of the
 last place depends on the processor), and no id that Home Assistant makes up is kept.
@@ -20,7 +25,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from itertools import groupby
@@ -41,7 +46,7 @@ from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.util import dt as dt_util
 
 import custom_components.cave_heating as cave_heating
-from custom_components.cave_heating.const import DOMAIN
+from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.runtime import HeatingRuntime
@@ -49,6 +54,10 @@ from custom_components.cave_heating.runtime import HeatingRuntime
 WIDTH: Final = 118
 SHORT: Final = 6  # a piece that never begins a line of its own
 GONE: Final = "-"
+#: In the download: as the state file has it at the same moment.
+KEPT: Final = "="
+#: In the download: not in the controller's state.
+ADDED: Final = "+"
 NOTICES: Final = "the repair notices"
 #: Lists that get longer, the book of days' warm-ups of a room.
 GROWING: Final = {"lines"}
@@ -56,6 +65,11 @@ GROWING: Final = {"lines"}
 WHOLE: Final = {"running", "run"}
 #: The integrations whose services the heating only reads from.
 _READ: Final = {"calendar", "schedule", "weather", "homeassistant", DOMAIN}
+#: The year that is played.
+YEAR: Final = 2030
+#: Every room of the played home.
+ROOMS: Final = ("den", "kitchen", "study", "hall", "cellar", "bath")
+_ROOM: Final = re.compile(rf"(?<=[._])({'|'.join(ROOMS)})(?=[._]|$)")
 _MOMENT: Final = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d|Z)?")
 _WORDS: Final = {
     language: json.loads(
@@ -72,6 +86,28 @@ def whole(moment: datetime) -> datetime:
     return (moment + timedelta(milliseconds=500)).replace(microsecond=0)
 
 
+def _short(moment: datetime) -> str:
+    """``01-07T09:00Z``: the year unless it is the played one, the seconds unless they are 0, and
+    ``Z`` for ``+00:00``."""
+    text = whole(moment).isoformat().removeprefix(f"{YEAR}-")
+    clock, sign, zone = text.partition("+")
+    return clock.removesuffix(":00") + ("Z" if zone == "00:00" else sign + zone)
+
+
+def for_rooms(names: Iterable[str]) -> list[str]:
+    """The names in their order, those that differ in the room alone as one:
+    ``rooms.(den|study).dry``."""
+    found: dict[str, list[str]] = {}
+    for name in names:
+        match = _ROOM.search(name)
+        rest = name if match is None else f"{name[: match.start()]}*{name[match.end() :]}"
+        found.setdefault(rest, []).append("" if match is None else match[0])
+    return [
+        rest.replace("*", rooms[0] if len(rooms) == 1 else f"({'|'.join(rooms)})")
+        for rest, rooms in found.items()
+    ]
+
+
 def plain(value: Any) -> Any:
     """``value`` without what differs from run to run (see the module's docstring)."""
     if isinstance(value, bool) or value is None or isinstance(value, int):
@@ -79,7 +115,7 @@ def plain(value: Any) -> Any:
     if isinstance(value, float):
         return round(value, 3)
     if isinstance(value, datetime):
-        return whole(value).isoformat()
+        return _short(value)
     if isinstance(value, Mapping):
         return {str(key): plain(item) for key, item in value.items()}
     if isinstance(value, set | frozenset):
@@ -88,7 +124,7 @@ def plain(value: Any) -> Any:
         return [plain(item) for item in value]
     text = str(value)
     if _MOMENT.fullmatch(text):
-        return whole(datetime.fromisoformat(text)).isoformat()
+        return _short(datetime.fromisoformat(text))
     return text
 
 
@@ -127,7 +163,7 @@ def _place(path: tuple[str, ...]) -> tuple[str, str]:
     parts that are a single value."""
     if len(path) == 1:
         return "(single values)", path[0]
-    depth = 2 if path[0] == "rooms" and len(path) > 1 else 1
+    depth = 2 if path[0] == "rooms" and len(path) > 2 else 1
     return ".".join(path[:depth]), ".".join(path[depth:])
 
 
@@ -156,36 +192,54 @@ class Table:
             line.append((moment, value))
 
     def text(self) -> list[str]:
-        """The blocks by name: what never changed in one row, then a line for each that did."""
+        """The blocks by name: in one row what was there from a moment on and never changed, in
+        another what was there between two, and a line for each value that changed; the rooms
+        that had the same values at the same moments share it."""
         written: list[str] = []
         for block, lines in sorted(self.blocks.items()):
             here = self.here[block]
             since = here[0][0]
             written += ["", block]
-            still = [
-                f"{key}: {line[0][1]}"
-                for key, line in lines.items()
-                if line == [(since, line[0][1])]
-            ]
-            if len(here) > 1 or since > 1:
-                still.insert(0, " | ".join(_over_time(here)))
-            if still:
-                written += wrapped("  ", still, ";")
+            rows: dict[tuple[int, ...], dict[str, list[str]]] = {(since,): {}}
+            changed: dict[tuple[tuple[int, str], ...], list[str]] = {}
             for key, line in lines.items():
-                if line != [(since, line[0][1])]:
-                    written += wrapped(f"  {key}: ", _over_time(line), " |")
+                if len(line) == 1 or (len(line) == 2 and line[1][1] == GONE):
+                    row = rows.setdefault(tuple(moment for moment, _ in line), {})
+                    row.setdefault(line[0][1], []).append(key)
+                else:
+                    changed.setdefault(tuple(line), []).append(key)
+            for moments, row in sorted(rows.items()):
+                same = [
+                    f"{name}: {value}"
+                    for value, keys in row.items()
+                    if not value.startswith(KEPT)
+                    for name in for_rooms(keys)
+                ]
+                start = f"{' to '.join(f'{moment:02}' for moment in moments)} "
+                if moments == (since,):
+                    start = ""
+                    if len(here) > 1 or since > 1:
+                        same.insert(0, " | ".join(_over_time(here)))
+                if same:
+                    written += wrapped(f"  {start}", same, ";")
+                for value, keys in row.items():
+                    if value.startswith(KEPT):
+                        written += wrapped(f"  {start}{value}: ", for_rooms(keys), ",")
+            for values, keys in changed.items():
+                for name in for_rooms(keys):
+                    written += wrapped(f"  {name}: ", _over_time(values), " |")
         return written
 
 
-def _over_time(values: list[tuple[int, str]]) -> list[str]:
+def _over_time(values: Iterable[tuple[int, str]]) -> list[str]:
     return [f"{moment:02} {value}" for moment, value in values]
 
 
-def wrapped(start: str, pieces: list[str], between: str) -> list[str]:
+def wrapped(start: str, pieces: list[str], between: str, width: int = WIDTH) -> list[str]:
     lines, line, empty = [], start, True
     for index, piece in enumerate(pieces):
         piece = f"{piece}{between}" if index + 1 < len(pieces) else piece
-        if not empty and len(line) + len(piece) > WIDTH and len(piece) > SHORT:
+        if not empty and len(line) + len(piece) > width and len(piece) > SHORT:
             lines.append(line.rstrip())
             line, empty = "      ", True
         line += f"{piece} "
@@ -225,9 +279,20 @@ def _clock(times: list[datetime]) -> list[str]:
     return written
 
 
+def refusal(err: HomeAssistantError) -> list[str]:
+    """Which refusal it is, and what the person reads in English and in German."""
+    key, values = err.translation_key, err.translation_placeholders or {}
+    if err.translation_domain != DOMAIN or key is None:
+        return [f"refused: {type(err).__name__}: {err}"]
+    words = [_WORDS[language][key]["message"].format(**values) for language in ("en", "de")]
+    return [f"refused ({type(err).__name__} {key})", *words]
+
+
 def _all(hooks: list[str], of: str) -> str:
     return f"  {', then '.join(hooks)}{of}: every feature in its order"
 
+
+EVALUATION: Final = "  an evaluation, as the first one"
 
 #: What a feature will be asked by an entity or the download, in no order that counts, and
 #: ``turn``, which is not guarded, since a refusal has to reach the person. Work package 118 adds
@@ -305,10 +370,11 @@ class Hooks:
                 evaluation, lines = lines[: ends[0] + 1], lines[ends[0] + 1 :]
                 known = evaluation == self._evaluation
                 self._evaluation = self._evaluation or evaluation
-                kept += ["  an evaluation, as the first one"] if known else evaluation
+                kept += [EVALUATION] if known else evaluation
             else:
                 kept.append(lines.pop(0))
-        return kept
+        counted = [(line, len(list(same))) for line, same in groupby(kept)]
+        return [f"{line} x{n}" if n > 1 else line for line, n in counted]
 
 
 class Record:
@@ -320,9 +386,12 @@ class Record:
         self.days: list[str] = []
         self.entities, self.states = Table(), Table()
         self.stored, self.download = Table(), Table()
+        #: What the state file held at the last moment that notes it, by path.
+        self._kept: dict[tuple[str, ...], str] = {}
         self._written: dict[str, Any] = {}
         self._writes: dict[str, list[tuple[datetime, list[str]]]] = {}
         self._buttons: list[tuple[str, str]] = []
+        self._refused: list[list[str]] = []
         self._day: str | None = None
         hass.bus.async_listen(EVENT_CALL_SERVICE, self._on_call)
 
@@ -351,17 +420,17 @@ class Record:
         self.days += [f"         {line}" for text in more for line in text.splitlines()]
 
     @contextmanager
-    def refusals(self) -> Iterator[None]:
-        """What the person reads when what they do is refused."""
+    def refusals(self) -> Iterator[list[str]]:
+        """What the person reads when what they do is refused; the same words are written once. The
+        list has the refusal's key afterwards."""
+        refused: list[str] = []
         try:
-            yield
+            yield refused
         except HomeAssistantError as err:
-            key, values = err.translation_key, err.translation_placeholders or {}
-            if err.translation_domain != DOMAIN or key is None:
-                self.event(f"refused: {type(err).__name__}: {err}")
-                return
-            words = [_WORDS[language][key]["message"].format(**values) for language in ("en", "de")]
-            self.event(f"refused ({type(err).__name__} {key})", *words)
+            refused.append(str(err.translation_key))
+            what, *words = refusal(err)
+            self.event(what, *([] if words in self._refused else words))
+            self._refused.append(words)
 
     def button(self, title: str) -> str:
         """What the button ``title`` of the newest message with one sends."""
@@ -483,8 +552,12 @@ class Record:
         says: dict[str, dict[str, str]] = {}
         # The hidden entities are kept by the registry's id, which it makes up.
         names = {entry.id: entry.entity_id for entry in er.async_get(self.hass).entities.values()}
+        self._kept = {}
         for key in sorted(self.storage):
             if key.startswith(DOMAIN):
+                if key == STORAGE_KEY:
+                    kept = leaves(self.storage[key]["data"])
+                    self._kept = {path: shown(value) for path, value in kept}
                 for path, value in leaves(self.storage[key]["data"]):
                     block, name = _place(tuple(names.get(part, part) for part in path))
                     says.setdefault(f"{key}: {block}", {})[name] = shown(value)
@@ -496,13 +569,21 @@ class Record:
     async def note_download(self) -> None:
         """The controller's state, and what the person who downloads it gets of it: ``x`` marks a
         value left out, ``x^`` one that is left out with what it is part of, ``x-`` one that is
-        missing without a word, and ``->`` one that reads otherwise."""
+        missing without a word, ``->`` one that reads otherwise, and ``+`` one that only the
+        download has. What the state file has as well is not written twice: ``= x`` stands for
+        the value of ``stored.txt`` at the same moment, left out."""
         entry = self.hass.config_entries.async_entries(DOMAIN)[0]
         given = await async_get_config_entry_diagnostics(self.hass, entry)
         says: dict[str, dict[str, str]] = {}
-        for path, value in leaves(entry.runtime_data.diagnostics()):
+        state = entry.runtime_data.diagnostics()
+        for path, value in leaves(state):
             block, name = _place(path)
-            says.setdefault(block, {})[name] = _marked(value, *_followed(given, path))
+            kept = shown(value) == self._kept.get(tuple(p for p in path if p != "state"))
+            says.setdefault(block, {})[name] = _marked(value, *_followed(given, path), kept=kept)
+        for path, value in leaves(given):
+            if _followed(state, path)[0] is _MISSING:
+                block, name = _place(path)
+                says.setdefault(block, {})[name] = f"{shown(value)} {ADDED}"
         self.download.note(self.moments, says)
 
 
@@ -522,7 +603,7 @@ def _followed(given: Any, path: tuple[str, ...]) -> tuple[Any, str]:
     for key in path:
         if given == REDACTED:
             return _MISSING, "x^"
-        if key.startswith("[") and isinstance(given, list):
+        if key.startswith("[") and isinstance(given, list) and int(key[1:-1]) < len(given):
             given = given[int(key[1:-1])]
         elif isinstance(given, Mapping) and key in given:
             given = given[key]
@@ -531,17 +612,23 @@ def _followed(given: Any, path: tuple[str, ...]) -> tuple[Any, str]:
     return given, ""
 
 
-def _marked(value: Any, given: Any, missing: str = "x-") -> str:
-    """``value`` on one line, with what the download does to it or to a part of it."""
+def _marked(value: Any, given: Any, missing: str = "x-", *, kept: bool = False) -> str:
+    """``value`` on one line, with what the download does to it or to a part of it. Of one that is
+    ``kept`` so in the state file only the marks: its value is in ``stored.txt``."""
+    text = KEPT if kept else shown(value)
     if given is _MISSING:
-        return f"{shown(value)} {missing}"
+        return f"{text} {missing}"
     if given == value:
-        return shown(value)
+        return text
     if given == REDACTED:
-        return f"{shown(value)} x"
+        return f"{text} x"
     if isinstance(value, Mapping) and isinstance(given, Mapping):
-        parts = (
-            f'"{key}": {_marked(item, given.get(key, _MISSING))}' for key, item in value.items()
-        )
-        return f"{{{', '.join(parts)}}}"
-    return f"{shown(value)} -> {shown(given)}"
+        parts = {
+            key: _marked(item, given.get(key, _MISSING), kept=kept) for key, item in value.items()
+        }
+        parts |= {key: f"{shown(item)} {ADDED}" for key, item in given.items() if key not in value}
+        if not kept:
+            return f"{{{', '.join(f'"{key}": {part}' for key, part in parts.items())}}}"
+        marks = (f"{key}{part.removeprefix(KEPT)}" for key, part in parts.items() if part != KEPT)
+        return f"{KEPT} but {', '.join(marks)}"
+    return f"{text} -> {shown(given)}"

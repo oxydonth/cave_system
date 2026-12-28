@@ -9,8 +9,12 @@ it did is compared with the files in ``record/`` (``record_files.py`` says how t
     entities.txt   every registry entry of the integration
     states.txt     every state and attribute, and the repair notices
     stored.txt     what the state files hold
-    download.txt   the controller's state, and what of it the diagnostics download leaves out
-    order.txt      which feature the controller asks what, and in which order
+    download.txt   the controller's state, and what of it the diagnostics download leaves out;
+                   what stored.txt has as well only by name
+    order.txt      which feature the controller asks what, and in which order, also after each
+                   press of a switch, a number or a button
+    wanted.txt     which entities each block of the file brings
+    unmade.txt     what the home's entities say when no feature can be made
     guard.txt      what fails with a feature, and what the owner is told of it
     one_room.txt   the same of a home with one room and no block
 
@@ -27,7 +31,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -37,6 +41,7 @@ from unittest.mock import Mock
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.cave_heating import schema
@@ -45,7 +50,7 @@ from custom_components.cave_heating.const import DOMAIN
 from custom_components.cave_heating.language import SETTING
 from custom_components.cave_heating.runtime import ISSUE_FEATURE_FAILING, HeatingRuntime
 from tests.cave_heating.fakes import FakeHome, config, room
-from tests.cave_heating.record_files import Hooks, Record, wrapped
+from tests.cave_heating.record_files import EVALUATION, Hooks, Record, for_rooms, wrapped
 from tests.cave_heating.record_home import (
     BATH_WINDOW,
     BLOCKS,
@@ -56,6 +61,7 @@ from tests.cave_heating.record_home import (
     HOUR,
     IRON,
     MIN,
+    NEEDS,
     PHONE_A,
     PHONE_B,
     STUDY_WINDOW,
@@ -63,6 +69,7 @@ from tests.cave_heating.record_home import (
     at,
     full,
     leave_nothing_to_chance,
+    only,
     without_blocks,
 )
 
@@ -109,6 +116,22 @@ SWITCHES: Final = (
 )
 
 
+#: What a person can press that a block of the file brings.
+HELD: Final = (
+    *(f"switch.cave_{name}" for name in SWITCHES),
+    "switch.cave_day_off_today",
+    "switch.cave_day_off_tomorrow",
+    "switch.cave_holiday",
+    "switch.cave_on_our_way",
+    "datetime.cave_holiday_start",
+    "datetime.cave_holiday_end",
+    "button.cave_end_holiday",
+    "number.cave_holiday_temperature",
+    "number.cave_holiday_warmup_lead",
+    "number.cave_mould_protection_temperature",
+)
+
+
 async def the_days(play: PlayedHome) -> None:
     """A cold January week, and after a restart the heat of July: the seasons follow each other in
     days, so that nothing of the first is forgotten in the second."""
@@ -127,7 +150,7 @@ async def the_days(play: PlayedHome) -> None:
 
 async def windows_on_a_cold_monday(play: PlayedHome) -> None:
     await play.until(at(1, 7, "05:30"))
-    await play.note("Monday, the pre-heat runs")
+    await play.note("Monday, the pre-heat runs", download=True)
     await play.reload("with the guess from the room sensors", full(guess=True))
     await play.until(at(1, 7, "08:05"))
     await play.note("Monday morning's messages")
@@ -178,12 +201,12 @@ async def out_and_on_our_way(play: PlayedHome) -> None:
     await play.set(IRON, to="on")
     await play.set(PHONE_A, PHONE_B, to="not_home")
     await play.until(at(1, 7, "17:00"))
-    await play.note("everybody is out, and something was left on", kept=True, download=True)
+    await play.note("everybody is out, and something was left on", download=True)
     await play.set(IRON, to="off")
     await play.window("den", DEN_WINDOW, opened=False)
     await play.press("switch.cave_on_our_way", "turn_on")
     await play.until(at(1, 7, "17:30"))
-    await play.note("on our way")
+    await play.note("on our way", kept=True)
     await play.set(PHONE_B, to="home")
     await play.pause(1)
     await play.note("somebody is home")
@@ -236,7 +259,7 @@ async def a_holiday(play: PlayedHome) -> None:
     await play.until(at(1, 9, "12:00"))
     await play.press("switch.cave_on_our_way", "turn_on")
     await play.press("switch.cave_on_our_way", "turn_off")
-    await play.note("the holiday", kept=True, download=True)
+    await play.note("the holiday", download=True)
     await play.until(at(1, 9, "17:00"))
     await play.note("the warm-up before the return")
     await play.set(PHONE_A, PHONE_B, to="home")
@@ -245,12 +268,10 @@ async def a_holiday(play: PlayedHome) -> None:
 
 
 async def the_file_changes(play: PlayedHome) -> None:
-    held = play.held(
-        "switch.cave_holiday", "datetime.cave_holiday_start", "button.cave_end_holiday"
-    )
+    held = play.held(*HELD)
     await play.window("den", DEN_WINDOW, opened=True)
     await play.until(at(1, 9, "22:00"))
-    await play.note("messages stand", kept=True, download=True)
+    await play.note("messages stand", download=True)
     await play.reload("every block is taken out", without_blocks())
     await play.pause(2)
     await play.note("without the blocks", kept=True)
@@ -271,7 +292,7 @@ async def a_hot_day(play: PlayedHome) -> None:
     await play.until(at(1, 11, "18:00"))
     play.outdoor = ("19.0", "80")
     await play.until(at(1, 11, "20:00"))
-    await play.note("a cool evening", kept=True, download=True)
+    await play.note("a cool evening", download=True)
 
 
 # --- The tests ------------------------------------------------------------------------------------
@@ -319,7 +340,7 @@ async def test_a_home_with_one_room_has_nothing_of_the_features(played: PlayedHo
     played.storage.clear()
     await played.start(config(room("den", "climate.den_trv")))
     await played.until(at(1, 7, "09:00"))
-    await played.note("one room, and no block", kept=True, download=True)
+    await played.note("one room, and no block", download=True)
     record = played.record
     tables = {"entities": record.entities, "states": record.states, "stored": record.stored}
     tables["download"] = record.download
@@ -369,6 +390,7 @@ async def test_the_order_of_the_hooks(
     played.home.runtime().clock_stepped(ClockStep(played.home.now(), HOUR, 5 * MIN))
     await played.home.settle()
     tell("the clock was set back")
+    lines += ["", "what is asked after each press", *await presses(played, hooks)]
     await played.home.reload(full())
     tell("a reload")
     entry = played.hass.config_entries.async_entries(DOMAIN)[0]
@@ -377,12 +399,127 @@ async def test_the_order_of_the_hooks(
     compared({"order": lines})
 
 
+def _beside(hass: HomeAssistant, bare: Collection[str] = ()) -> list[str]:
+    """The integration's registry entries by name, without those of ``bare``."""
+    entries = er.async_get(hass).entities.values()
+    return sorted({e.entity_id for e in entries if e.platform == DOMAIN} - set(bare))
+
+
+async def test_what_each_block_brings(played: PlayedHome) -> None:
+    """The entities a file with one block has, beside those the rooms have without any."""
+    await played.furnish()
+    await played.home.start(without_blocks())
+    bare = _beside(played.hass)
+    lines = ["what a file has with one block, beside what the rooms have without any", ""]
+    for block in BLOCKS:
+        await played.home.reload(only(block))
+        needs = f" (with {', '.join(NEEDS[block])})" if block in NEEDS else ""
+        brought = for_rooms(_beside(played.hass, bare)) or ["nothing"]
+        lines += wrapped(f"{block}{needs}: ", brought, ",")
+    await played.home.reload(only("presence", follow=False))
+    brought = for_rooms(_beside(played.hass, bare)) or ["nothing"]
+    lines += wrapped("presence, and no room follows it: ", brought, ",")
+    compared({"wanted": lines})
+
+
+async def test_features_that_cannot_be_made(
+    played: PlayedHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the home's entities say while the file has every block and no feature can be made. They
+    keep their registry entries, also over a reload, since the file is asked for them and not the
+    feature; the sensors of the rooms that go are today's behaviour."""
+    await played.furnish()
+    await played.home.start(without_blocks())
+    bare = _beside(played.hass)
+    await played.home.reload(full())
+    every, runtime = _beside(played.hass), played.home.runtime()
+    entry = played.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await played.hass.config_entries.async_unload(entry.entry_id)
+    for feature in runtime._features:
+        monkeypatch.setattr(type(feature), "configure", Mock(side_effect=LookupError("made")))
+    assert await played.hass.config_entries.async_setup(entry.entry_id)
+    await played.home.reload(full())
+    kept = _beside(played.hass)
+    assert set(HELD) <= set(kept)
+    there = [f.name for f in played.home.runtime()._features if f.instance is not None]
+    lines = wrapped("made all the same: ", there, ",")
+    lines += wrapped("gone: ", for_rooms(e for e in every if e not in kept), ",")
+    states: dict[str, list[str]] = {}
+    for entity in _beside(played.hass, bare):
+        states.setdefault(played.home.state(entity).state, []).append(entity)
+    for state, entities in sorted(states.items()):
+        lines += wrapped(f"{state}: ", for_rooms(entities), ",")
+    compared({"unmade": lines})
+
+
+async def presses(play: PlayedHome, hooks: Hooks) -> list[str]:
+    """What the controller asks after each press, a line for each entity. The next press would
+    hide an evaluation that is missing, so each is asked about by itself."""
+    outcomes: dict[str, list[str]] = {}
+
+    async def press(entity: str, service: str, **data: Any) -> None:
+        hooks.told()
+        refused = await play.press(entity, service, **data)
+        outcomes.setdefault(entity, []).append(
+            f"{service}{f' ({refused})' if refused else ''} -> {asked()}"
+        )
+
+    def asked() -> str:
+        """An evaluation is often followed by one for what a thermostat reports back."""
+        said = "; ".join(line.strip() for line in hooks.told()) or "nothing"
+        return said.replace(EVALUATION.strip(), "evaluated")
+
+    await play.pause(25)
+    hooks.told()
+    await play.phone_button("Remind me in 15 min")
+    outcomes["the phone's button"] = [f"Remind me in 15 min -> {asked()}"]
+    for name in SWITCHES:
+        switch = f"switch.cave_{name}"
+        services = ["turn_off", "turn_on"]
+        on = play.home.state(switch).state == "on"
+        for service in services if on else reversed(services):
+            await press(switch, service)
+    for name in ("day_off_today", "day_off_tomorrow"):
+        await press(f"switch.cave_{name}", "turn_on")
+        await press(f"switch.cave_{name}", "turn_off")
+    now = play.home.now()
+    await press("switch.cave_holiday", "turn_on")
+    await press("button.cave_end_holiday", "press")
+    await press("datetime.cave_holiday_start", "set_value", datetime=now - HOUR)
+    await press("datetime.cave_holiday_end", "set_value", datetime=now + 48 * HOUR)
+    await press("switch.cave_holiday", "turn_on")
+    await press("button.cave_end_holiday", "press")
+    await press("switch.cave_holiday", "turn_off")
+    await press("number.cave_holiday_temperature", "set_value", value=13.0)
+    await press("number.cave_holiday_warmup_lead", "set_value", value=5)
+    await press("number.cave_mould_protection_temperature", "set_value", value=17.0)
+    await press("switch.cave_on_our_way", "turn_on")
+    await play.press("select.cave_home_mode", "select_option", option="away")
+    await press("switch.cave_on_our_way", "turn_on")
+    await press("switch.cave_on_our_way", "turn_off")
+    await play.press("select.cave_home_mode", "select_option", option="auto")
+    lines = [
+        line for entity, said in outcomes.items() for line in wrapped(f"  {entity}: ", said, ";")
+    ]
+
+    held = play.held(*HELD)
+    await play.home.reload(without_blocks())
+    hooks.told()
+    await play.press_held(held)
+    lines.append(f"  every one of them after its block was taken out -> {asked()}")
+    await play.home.reload(full())
+    hooks.told()
+    return lines
+
+
 #: What a feature is told when one of its hooks failed. The guard calls it in place of the hook.
 INSTEAD: Final = "step_failed"
 
 
 class Unreadable:
-    """A feature's object of which nothing can be asked."""
+    """A feature's object of which nothing can be asked. A real one that is broken fails when a
+    method is called, not already when it is looked up, and some calls are guarded where the look
+    is not: that the rooms fail with an object like this one exists only in this test."""
 
     def __getattribute__(self, name: str) -> Any:
         raise LookupError(name)
@@ -490,8 +627,11 @@ def test_the_home_has_every_block() -> None:
 
 
 def test_the_record_can_be_read() -> None:
-    """As much as the plan of work package 118 allows: play fewer moments, and leave no line of
-    its table out."""
-    assert (
-        sum(len(path.read_text(encoding="utf-8").splitlines()) for path in FILES.iterdir()) <= 3000
+    """No longer than the plan of work package 118 allows."""
+    lines = {path.name: len(path.read_text("utf-8").splitlines()) for path in FILES.iterdir()}
+    assert sum(lines.values()) <= 3000, (
+        f"The record has {sum(lines.values())} lines, 3000 are allowed: {lines}. Leave out no "
+        "feature, entity or key. Take away a moment that shows nothing the others do not, or its "
+        "kept=True or download=True (each value gets an entry for each moment at which it "
+        "changed); or write what repeats once, in Table.text of record_files.py."
     )

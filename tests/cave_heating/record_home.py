@@ -20,6 +20,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.calendar import CalendarEvent
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import event
 from homeassistant.helpers.entity_component import DATA_INSTANCES
@@ -45,7 +46,7 @@ from tests.cave_heating.fakes import (
     room,
 )
 from tests.cave_heating.preheat_helpers import Learnt, learnt_state
-from tests.cave_heating.record_files import Record
+from tests.cave_heating.record_files import WIDTH, Record, refusal, wrapped
 from tests.cave_heating.test_guest_devices_ha import Router
 from tests.cave_heating.test_holiday_ha import FakeCalendar
 
@@ -186,6 +187,28 @@ def without_blocks() -> dict[str, Any]:
     return config(*bare, timing=TIMING)
 
 
+#: What a block needs beside it in the file.
+NEEDS: Final[dict[str, tuple[str, ...]]] = {
+    "outdoor_humidity": ("outdoor_temperature",),
+    "summer": ("outdoor_temperature",),
+    "airing_reminder": ("mould", "outdoor_temperature", "outdoor_humidity"),
+    "leaving_note": ("presence",),
+    "radiator_check": ("preheat", "insights", "outdoor_temperature"),
+    "summer_hints": ("outdoor_temperature",),
+    "dry_air": ("mould", "outdoor_temperature"),
+    "watched_rooms": ("summer_hints", "outdoor_temperature", "outdoor_humidity"),
+}
+
+
+def only(block: str, *, follow: bool = True) -> dict[str, Any]:
+    """The same rooms with ``block`` and what it needs; ``follow``: whether they follow away."""
+    applied = without_blocks()
+    if not follow:
+        for item in applied["rooms"]:
+            item["follows_away"] = False
+    return applied | {name: BLOCKS[name] for name in (*NEEDS.get(block, ()), block)}
+
+
 def _learnt(now: datetime) -> dict[str, Any]:
     """The den and the study have three warm-ups each, as many as the file asks for."""
 
@@ -218,11 +241,12 @@ def _book(now: datetime) -> dict[str, Any]:
     return {"rooms": {}, "days": {}, "radiator": radiator}
 
 
-_HOLDS: Final = {
-    "async_turn_on": {"switch"},
-    "async_turn_off": {"switch"},
-    "async_set_value": {"datetime"},
-    "async_press": {"button"},
+#: What a press calls, for an entity that a call under way still holds.
+_CALLED: Final = {
+    "switch": ("async_turn_on", "async_turn_off"),
+    "button": ("async_press",),
+    "datetime": ("async_set_value",),
+    "number": ("async_set_native_value",),
 }
 
 
@@ -406,9 +430,12 @@ class PlayedHome:
     # --- What people and things do --------------------------------------------------------------
 
     async def note(self, moment: str, *, kept: bool = False, download: bool = False) -> None:
-        """A moment of the record: what the home shows, and what it keeps and gives away."""
+        """A moment of the record: what the home shows, and what it keeps and gives away. A
+        download is compared with the state file, which is written a few seconds later."""
         await self.home.settle()
-        self.record.moment(moment, kept=kept)
+        if download:
+            await self.home.advance(self.freezer, timedelta(seconds=10))
+        self.record.moment(moment, kept=kept or download)
         if download:
             await self.record.note_download()
 
@@ -419,15 +446,17 @@ class PlayedHome:
             self.home.set(entity, to)
         await self.home.settle()
 
-    async def press(self, entity: str, service: str, **data: Any) -> None:
-        """A person does something to an entity of the heating; a refusal is recorded."""
+    async def press(self, entity: str, service: str, **data: Any) -> str | None:
+        """A person does something to an entity of the heating; a refusal is recorded, and its
+        key given back."""
         shown = "".join(f" {value}" for value in data.values())
         self.record.event(f"press: {entity} {service}{shown}")
-        with self.record.refusals():
+        with self.record.refusals() as refused:
             await self.hass.services.async_call(
                 entity.partition(".")[0], service, {"entity_id": entity, **data}, blocking=True
             )
         await self.home.settle()
+        return refused[0] if refused else None
 
     async def flip(self, entity: str) -> None:
         """A switch, turned the other way."""
@@ -474,14 +503,24 @@ class PlayedHome:
         return found
 
     async def press_held(self, held: list[Any]) -> None:
-        """What a person reads whose press reaches an entity whose block was just taken out."""
+        """What comes of a press that reaches an entity whose block was just taken out: every
+        outcome once, with the presses that had it."""
+        values = {"datetime": [self.home.now()], "number": [15.0]}
+        outcomes: dict[str, dict[str, str]] = {}
         for entity in held:
-            for method in ("async_turn_on", "async_turn_off", "async_set_value", "async_press"):
-                if entity.entity_id.partition(".")[0] in _HOLDS[method]:
-                    self.record.event(f"a late press: {entity.entity_id} {method}")
-                    values = [self.home.now()] if method == "async_set_value" else []
-                    with self.record.refusals():
-                        await getattr(entity, method)(*values)
+            domain = entity.entity_id.partition(".")[0]
+            for method in _CALLED[domain]:
+                outcome = "nothing happens"
+                try:
+                    await getattr(entity, method)(*values.get(domain, []))
+                except HomeAssistantError as err:
+                    outcome = "\n".join(refusal(err))
+                pressed = outcomes.setdefault(outcome, {})
+                before = pressed.get(entity.entity_id, entity.entity_id)
+                pressed[entity.entity_id] = f"{before} {method.removeprefix('async_')}"
+        for outcome, pressed in outcomes.items():
+            lines = wrapped("late presses: ", [*pressed.values()], ",", WIDTH - 9)
+            self.record.event(*(line.strip() for line in lines), f"-> {outcome}")
 
     def registry_name(self, entity: str, name: str | None) -> None:
         """The person gives an entity a name of their own."""
