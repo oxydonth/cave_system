@@ -283,11 +283,11 @@ async def test_problem_card_separates_rooms_with_a_blank_line(hass: HomeAssistan
             assert lines[index - 1] == ""
 
 
-def test_the_costs_copy_of_markdown_text_is_the_dashboards() -> None:
-    from custom_components.cave_costs.runtime import markdown_text as copy
+def test_the_costs_escape_a_name_as_the_dashboards_do() -> None:
+    from custom_components.cave_costs.shown import markdown_own
     from tools.render_dashboard import markdown_text
 
     signs = string.punctuation + string.whitespace + "\u00a0"
     texts = [text for sign in signs for text in (sign, f"a{sign}b")]
 
-    assert [copy(text) for text in texts] == [markdown_text(text) for text in texts]
+    assert [markdown_own(text) for text in texts] == [markdown_text(text) for text in texts]

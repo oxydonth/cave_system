@@ -91,6 +91,7 @@ from .schema import (
     read_file,
     with_follows_away,
 )
+from .shown import markdown_own
 from .stored import async_load, read_part
 from .texts import TEXTS, say
 
@@ -113,8 +114,6 @@ PUSH_SEND = "send"
 MOBILE_APP_ACTION = "mobile_app_notification_action"
 REMINDER_ID = "cave_costs_readings_due"
 REFERENCE_ID = "cave_costs_reference_{radiator}"
-# What a name is escaped by where Markdown is read, as the dashboard's ``markdown_text``.
-_MARKDOWN_SPECIAL = "\\*_[]<>&`~#|"
 AWAY_TEMPERATURE = "number.cave_away_temperature"
 
 
@@ -166,13 +165,6 @@ def read_applied(config_dir: Path) -> FileResult:
     except Exception as err:  # reported as a repair notice, never raised
         _LOGGER.exception("Reading %s failed", path)
         return FileResult(None, (f"The file {path} cannot be read: {err!r}.",))
-
-
-def markdown_text(text: str) -> str:
-    """``text`` as plain Markdown text, for a persistent notification: white space folded, every
-    formatting character escaped. A phone shows plain text and gets the name as it is."""
-    folded = " ".join(text.split())
-    return "".join(f"\\{char}" if char in _MARKDOWN_SPECIAL else char for char in folded)
 
 
 # A value as an allocator shows it, typed by hand, also one that ends with its point; and an
@@ -1458,7 +1450,7 @@ class CostsRuntime:
                     self._say(
                         say(
                             "reference_persistent",
-                            name=markdown_text(self._name(radiator)),
+                            name=markdown_own(self._name(radiator)),
                             days=days,
                             path=VIEW_PATH,
                         )
@@ -1482,8 +1474,9 @@ class CostsRuntime:
         return written(sentence, current(self.hass))
 
     def _reminder_text(self, due: list[str], now: datetime) -> str:
-        """The persistent reminder, which is read as Markdown."""
-        names = {radiator: markdown_text(self._name(radiator)) for radiator in due}
+        """The persistent reminder, which is read as Markdown. A phone shows plain text and gets
+        the names as they are."""
+        names = {radiator: markdown_own(self._name(radiator)) for radiator in due}
         lines = [
             say("due_line_last", name=names[radiator], day=Date(day))
             if (day := self._old_reading(radiator, now))
