@@ -122,8 +122,8 @@ async def test_a_problem_with_its_messages_after_a_blank_line(hass: HomeAssistan
     lines = _render(hass)
     assert lines[2:] == [
         "**Problem:**",
-        "- The air conditioner cannot be reached.",
-        "- Bettsensor is stale.",
+        "- The air conditioner cannot be reached\\.",
+        "- Bettsensor is stale\\.",
     ]
     # Without the blank line Markdown would read the problem as part of the last bullet.
     assert "\n\n**Problem:**" in _text(hass)

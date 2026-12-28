@@ -1,7 +1,8 @@
-"""A name the owner gives is printed with its Markdown and HTML signs escaped: each kind of
-place that prints one, rendered by a real Home Assistant, in both languages. The limit: a name that
-starts like a list item (``1. ``, ``+ ``) or holds a bare web address is still read as such, for
-``markdown_text`` does not escape those characters."""
+"""A name the owner gives is printed with its Markdown and HTML signs escaped, a text from outside
+the owner's files cleaned and with every punctuation mark escaped (concept section 6): each kind of
+place that prints one, rendered by a real Home Assistant, in both languages. The limit of the
+owner's names: one that starts like a list item (``1. ``, ``+ ``) or holds a bare web address is
+still read as such, for ``markdown_text`` does not escape those characters."""
 
 from __future__ import annotations
 
@@ -14,12 +15,17 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.template import Template
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.cave_costs import shown
 from tools import dashboard_texts as texts
 from tools import render_dashboard as dashboard
 from tools import tv as tv_file
 
 HOSTILE = "a *b* _c_ | <b>d</b> `e` [f](http://x.invalid) \\h &amp; ~i~ #j\ng"
 SHOWN = dashboard.markdown_text(HOSTILE)
+# What only a device, an integration or an error could bring: an address, a list's start, and signs
+# that do not show.
+OUTSIDE = f"1. {HOSTILE} www.x.invalid so\N{SOFT HYPHEN}ft\N{RIGHT-TO-LEFT OVERRIDE}"
+SHOWN_OUTSIDE = shown.markdown_stranger(shown.cleaned(OUTSIDE))
 RAW_MARKS = ("*b*", "_c_", " | <b>", "`e`", "[f](", " \\h", " &amp;", "~i~", " #j", "\ng")
 
 ROOM = dashboard.Room("den", HOSTILE)
@@ -35,9 +41,10 @@ def _costs(scope: str, figure: str, period: str) -> str:
 
 
 def _banner(hass: HomeAssistant) -> str:
-    _sensor(hass, "binary_sensor.cave_den_problem", "on", messages=[HOSTILE])
+    _sensor(hass, "binary_sensor.cave_den_problem", "on", messages=[f"climate.den: {OUTSIDE}"])
+    _sensor(hass, "climate.den", "heat", friendly_name=OUTSIDE)
     _sensor(hass, "automation.cave_notify_about_what_needs_attention", "on")
-    _sensor(hass, dashboard.ATTENTION_BATTERY, entries={"x": HOSTILE})
+    _sensor(hass, dashboard.ATTENTION_BATTERY, entries={"x": OUTSIDE})
     return dashboard.banner_template([ROOM])
 
 
@@ -46,7 +53,7 @@ def _problems(hass: HomeAssistant) -> str:
         hass,
         "binary_sensor.cave_den_problem",
         "on",
-        messages=[HOSTILE],
+        messages=[OUTSIDE],
         thermostats={HOSTILE: "ok"},
     )
     return dashboard.problem_template([ROOM])
@@ -83,15 +90,24 @@ def _windows(hass: HomeAssistant) -> str:
 
 
 def _battery(hass: HomeAssistant) -> str:
-    _sensor(hass, "sensor.den_battery", "50", device_class="battery", friendly_name=HOSTILE)
+    battery = {"device_class": "battery", "friendly_name": OUTSIDE}
+    _sensor(hass, "sensor.den_battery", "50", **battery, unit_of_measurement=OUTSIDE)
+    _sensor(hass, "sensor.shed_battery", OUTSIDE, **battery)
+    _sensor(hass, "binary_sensor.den_battery", "on", **battery)
     return dashboard.battery_template()
+
+
+def _outlook(hass: HomeAssistant) -> str:
+    battery = {"name": OUTSIDE, "outlook": "low", "weeks": None, "type": HOSTILE, "count": 1}
+    _sensor(hass, dashboard.BATTERIES, batteries=[battery], without_type=[OUTSIDE])
+    return dashboard.battery_outlook_template()
 
 
 def _unavailable(hass: HomeAssistant) -> str:
     entry = MockConfigEntry(domain="test")
     entry.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={("test", "den")}, name=HOSTILE
+        config_entry_id=entry.entry_id, identifiers={("test", "den")}, name=OUTSIDE
     )
     entity = er.async_get(hass).async_get_or_create("sensor", "test", "den", device_id=device.id)
     _sensor(hass, entity.entity_id, "unavailable")
@@ -106,7 +122,7 @@ def _garage(hass: HomeAssistant) -> str:
 
 def _cooling(hass: HomeAssistant) -> str:
     entities = dashboard.cooling_entities("den")
-    _sensor(hass, "sensor.den_temperature", "20", friendly_name=HOSTILE)
+    _sensor(hass, "sensor.den_temperature", "20", friendly_name=OUTSIDE)
     _sensor(
         hass,
         entities["climate"],
@@ -114,7 +130,7 @@ def _cooling(hass: HomeAssistant) -> str:
         current_temperature=20.0,
         source="sensor.den_temperature",
     )
-    _sensor(hass, entities["problem"], "on", messages=[HOSTILE])
+    _sensor(hass, entities["problem"], "on", messages=[OUTSIDE])
     return dashboard.cooling_template(dashboard.CooledRoom("den", HOSTILE, "climate.unit"))
 
 
@@ -200,6 +216,16 @@ def _cooling_costs(hass: HomeAssistant) -> str:
     return dashboard.cooling_costs_template(ROWS)
 
 
+# How often each place shows a text from outside. One with an own name beside it is in PLACES too.
+OUTSIDE_PLACES: dict[str, tuple[Callable[[HomeAssistant], str], int]] = {
+    "banner": (_banner, 3),
+    "problem list": (_problems, 1),
+    "batteries": (_battery, 5),
+    "battery forecast": (_outlook, 2),
+    "unavailable devices": (_unavailable, 1),
+    "cooling": (_cooling, 2),
+}
+
 PLACES: dict[str, Callable[[HomeAssistant], str]] = {
     "banner": _banner,
     "problem list": _problems,
@@ -208,10 +234,8 @@ PLACES: dict[str, Callable[[HomeAssistant], str]] = {
     "lamps on": _lamps("on"),
     "lamps unreachable": _lamps("unavailable"),
     "open windows": _windows,
-    "batteries": _battery,
-    "unavailable devices": _unavailable,
+    "battery forecast": _outlook,
     "garage door": _garage,
-    "cooling": _cooling,
     "bin days": _bins,
     "readings": _readings,
     "units": _units,
@@ -237,6 +261,40 @@ async def test_a_name_is_shown_as_text(hass: HomeAssistant, place: str, language
 
     assert SHOWN in rendered
     assert [mark for mark in RAW_MARKS if mark in rendered] == []
+
+
+@pytest.mark.parametrize("language", [texts.ENGLISH, texts.GERMAN])
+@pytest.mark.parametrize("place", sorted(OUTSIDE_PLACES))
+async def test_a_text_from_outside_is_shown_as_plain_text(
+    hass: HomeAssistant, place: str, language: str
+) -> None:
+    make, times = OUTSIDE_PLACES[place]
+    with dashboard.speaking(language):
+        rendered = _render(hass, make(hass))
+
+    assert rendered.count(SHOWN_OUTSIDE) == times
+    assert [mark for mark in (*RAW_MARKS, "www.", "1. ") if mark in rendered] == []
+    assert all(char.isprintable() for char in rendered.replace("\n", ""))
+
+
+@pytest.mark.parametrize("value", [None, 5, ["a", 1]], ids=repr)
+@pytest.mark.parametrize("place", ["banner", "problem list", "batteries", "cooling"])
+async def test_a_value_that_is_no_text_leaves_the_card_there(
+    hass: HomeAssistant, place: str, value: object
+) -> None:
+    """Rendered as the markdown card does it, where an error takes the whole card away."""
+    template = OUTSIDE_PLACES[place][0](hass)
+    for state in hass.states.async_all():
+        for key in {"friendly_name", "messages", "entries"} & set(state.attributes):
+            wrapped = {"messages": [value, "x"], "entries": {"a": value, "b": "x"}}
+            changed = {**state.attributes, key: wrapped.get(key, value)}
+            hass.states.async_set(state.entity_id, state.state, changed)
+
+    rendered = Template(template, hass).async_render(parse_result=False, strict=True)
+
+    # Without a name an entity is called by its ID.
+    named = place != "batteries" or value is not None
+    assert (shown.markdown_stranger(str(value)) if named else "den battery") in str(rendered)
 
 
 async def test_the_electricity_table_escapes_for_html_alone(hass: HomeAssistant) -> None:
