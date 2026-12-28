@@ -30,6 +30,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
+from .shown import markdown_stranger
+
 FORMAT: Final = 1
 TAG: Final = re.compile(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*")
 HEX32: Final = re.compile(r"[0-9a-f]{32}")
@@ -579,9 +581,9 @@ def restart_text(release: Release | None) -> str | None:
 
 
 def release_notes(release: Release | None) -> str | None:
-    """The notes as a list, as plain text: whatever Markdown would read is escaped. The first line
-    names the release they belong to and the installed one, both from the same reading of the
-    release file as the notes: Home Assistant's dialog fetches the notes once, when it opens, and
+    """The notes as a list, as plain text: every sign is escaped, because the dialog reads
+    Markdown. The first line names the release they belong to and the installed one, both from the
+    same reading of the release file as the notes: Home Assistant's dialog fetches the notes once, when it opens, and
     keeps them while the offer changes, so notes that are not the offer's say so themselves. Then
     what installing it restarts (``restart_text``), since the dialog shows the notes and not the
     summary."""
@@ -596,8 +598,7 @@ def release_notes(release: Release | None) -> str | None:
 
 
 def _plain(text: str) -> str:
-    cleaned = "".join(char if char.isprintable() else " " for char in text)
-    return re.sub(r"([\\`*_{}\[\]()<>#+!|~-])", r"\\\1", cleaned)
+    return markdown_stranger("".join(char if char.isprintable() else " " for char in text))
 
 
 # ------------------------------------------------------------------------------ the summary
