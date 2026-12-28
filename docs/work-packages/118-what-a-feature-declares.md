@@ -177,7 +177,7 @@ The record of pull request 1 is a home with every block of `heating.yaml` that a
 |---|---|
 | Entity ids, unique ids, translation keys, names in both languages, device, category | Every registry entry of the integration after each reload |
 | States and attributes, and which attributes are not recorded | Every state at fixed moments; the recorder's own list for each entity |
-| The person's own name for a switch | Set before the reloads, still there when the block stays, gone when it was taken out |
+| The person's own name for a switch | Set before the reloads, still there when the block stays, and back when a block that was taken out is back: Home Assistant remembers it by the unique id |
 | The state file | Its content at fixed moments, and each time it is written |
 | The download | The controller's state before anything is left out, and what the person gets |
 | The commands to the thermostats | Each with its moment. No new one, none earlier or later |
