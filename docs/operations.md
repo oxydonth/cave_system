@@ -1534,6 +1534,49 @@ left mixed. The mark is a symbolic link, which needs no room on a full disk; whe
 be made, the release goes back like any that was cut off. An update cut off after its end was
 recorded is installed, and the next run makes the dashboard.
 
+**A cut while the release's files are written.** Git writes them one after the other, so a power cut
+in that second or two leaves files of both releases in `/opt/cave`, and most of `cave` cannot start. The
+update therefore leaves a mark, `/opt/cave/.git/cave-checkout`, from before the first file until all
+are on the disk; the script `cave` itself follows in one step after that. Every `cave` command looks for it first, before it loads anything else. When it is
+there and no update is at work, `cave` makes `/opt/cave` the release from before again and says so:
+
+```text
+cave: a change of the release was cut off (killed, or a power cut). Finishing it ...
+cave: the checkout is 0123456789ab again, the release from before: 12 files put back, 3 of the other release removed.
+```
+
+At boot the recovery is the first to do so, or the watch; the recovery then goes on as the table
+says. No container is stopped or started for it, and files of yours are left alone, with one
+exception: an untracked file at a path where the new release has one is taken for a half-written file of
+that release when it is empty or holds nothing but the beginning of it. While an update is writing,
+another command waits for it: `cave update` up to ten minutes, any other (and `cave update --check`) up to
+30 seconds. If it says `the checkout could not be made
+whole`, the reason follows; the mark stays, and the next command tries again. By hand, `/opt/cave/.git/cave-checkout`
+names the release from before (its first word) and the other one (its second). Git's index goes first, since
+a cut can leave it such that `git checkout` refuses or passes over `cave`. `git read-tree` writes it anew for
+the other release, so that the checkout removes the files that only that one has. Remove the mark afterwards,
+whichever release you check out. A file of yours at a path that only the other release has is removed too: copy
+it away first.
+
+```bash
+sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock /opt/cave/.git/HEAD.lock
+sudo -u cave git -C /opt/cave read-tree "$(cut -d ' ' -f 2 /opt/cave/.git/cave-checkout)"
+sudo -u cave git -C /opt/cave checkout --force --detach "$(cut -d ' ' -f 1 /opt/cave/.git/cave-checkout)"
+sudo rm /opt/cave/.git/cave-checkout
+sudo ./cave update --recover
+```
+
+An update from a release that does not have this step yet leaves no mark: cut off in that second, it needs
+the same by hand, with the names of the two releases. Git leaves its lock file, and would refuse without
+the first line:
+
+```bash
+sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock /opt/cave/.git/HEAD.lock
+sudo -u cave git -C /opt/cave read-tree <the new release>
+sudo -u cave git -C /opt/cave checkout --force --detach <the release that was installed>
+sudo ./cave update --recover
+```
+
 **Rare cases that no run puts right by itself:**
 
 - The power fails while a snapshot is being put back, and the next try fails on the disk: the state
@@ -2693,7 +2736,7 @@ long it took:
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost (the commands' own working files, `.cave/ops`, and the Install button's directories, `.cave/update`, which no backup holds, left aside); `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. After the first restore, after the first `--undo` and on the new directory, every optional file is in effect and every store what it was: a meter reading recorded after the backup is gone after the first restore and on the new directory, and one recorded before the half-way restore is there again after its `--undo`. But for the switch for arrival opening, which no backup holds and which is off. At its end the optional files are taken out again: each update and restore validates every one in a container of its own, and the parts after this one run the home without them, and no applied copy but the heating's is left. |
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no reboot pending any more and the watch's line on the operating system's updates saying so, the drop-in of unattended-upgrades still there, no alert. |
 | `unplugged` | Requirement R1 ([concept](concept.md)) when it counts most, a restart during an outage: the machine refuses everything it and its containers send beyond private, link-local and multicast addresses, and every DNS question that leaves it, in IPv4 and IPv6 (`tests/server/unplug.sh`, a unit that runs before Docker), then `sudo systemctl reboot` as in `reboot`. The block is in the machine; the runner keeps its contact with GitHub. A stand-in thermostat for the room, discovered over the broker as a Zigbee one is. | Before the block the internet is reached from the machine, from Home Assistant's container and from a container on the stack's network, and after the reboot each is refused (`tests/server/probe_outside.py`); the stack is healthy again, at most two minutes later than after the reboot with the internet; Home Assistant answers, no set-up of it ran into its time-out, the watch finds the stack healthy; a target set on the room's thermostat as the dashboard sets it is the room's target, the thermostat's, and the command on the broker; no alert. Then traffic is let out and the stand-in removed, also when the part fails. |
-| `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed, the state it replaced kept as the only snapshot, with that file in it, and named); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
+| `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk; and a third time during an update by hand, while Git writes the new release's files (a filter makes it wait at one of them). | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed, the state it replaced kept as the only snapshot, with that file in it, and named); a clean checkout; `Running now` in `status` during the update; for the third, `cave` cannot be imported before the cut, and afterwards makes the checkout whole before the recovery; one alert for each update rolled back, none for the power cuts themselves. |
 | `used-home` | The home an owner has when he presses Install, which is no fresh installation: every optional file put in place, a newer release installed by the nightly update, a backup restored onto a new state directory, the provisioning run again and the optional files taken out, one release published and never tried, and the nightly update to the next one stopped by `systemctl stop` once its switch has begun. | The newer release runs healthy; Home Assistant runs from the new directory and the installed units are the checkout's; after the stopped update that release is back and healthy, the stopped one marked failed and the other not; one alert, `update rolled back`. |
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the release in between that failed and the one never tried included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of its machine so far, in order; after the updates and restores, `docker image ls --digests` with one line per repository and tag and the digest last, images named by tag and pinned by digest side by side, and the alert URL's token in no journal. |
@@ -2795,7 +2838,8 @@ one more run to see that no second alert follows, the all-clear within five minu
 parts `repair` takes about 10: the release that does not repair the stack 5, the one that does nearly 3,
 and in each of them `cave update` gives a stack that is not healthy its two minutes to settle first.
 `update-button` takes about 7 (three updates, two of them rolled back, and Install's 60 seconds without
-the path unit), `restore` 5 to 6, `update` 3 to 4, `update-broken` 2 to 3, `power-cut` 2,
+the path unit), `restore` 5 to 6, `update` 3 to 4, `update-broken` 2 to 3, `power-cut` 2
+for its first two cuts,
 `used-home` about 3, and the rest about one or less. The weekly run and a
 run with `older` take 2 to 3 minutes longer by the part `from-older-release`. Each machine's job
 stops after 90 minutes.

@@ -164,8 +164,8 @@ class _Pusher:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.newest: OrderedDict[tuple[str, str], _Push] = OrderedDict()
-        self.notices: set[str] = set()
-        """The ids of the persistent notifications there are now."""
+        self.notices: dict[str, str] = {}
+        """The persistent notifications there are now: what each says, by id."""
         self.collector: _Collector
 
     @callback
@@ -175,9 +175,10 @@ class _Pusher:
         notifications: dict[str, persistent_notification.Notification],
     ) -> None:
         if change is not persistent_notification.UpdateType.REMOVED:
-            self.notices.update(notifications)
+            self.notices.update((key, notice["message"]) for key, notice in notifications.items())
             return
-        self.notices.difference_update(notifications)
+        for key in notifications:
+            self.notices.pop(key, None)
         self.collector.removed(set(notifications))
         for push in self.newest.values():
             if push.notification_id in notifications:
@@ -475,7 +476,7 @@ class _Collector:
             # count as read, and no sender could withdraw it.
             if entry.notification_id:
                 persistent_notification.async_create(
-                    self.hass, entry.message, entry.title, entry.notification_id
+                    self.hass, entry.in_ui or entry.message, entry.title, entry.notification_id
                 )
         if old:
             self._changed()
@@ -542,6 +543,7 @@ class _Collector:
                 recipient=recipient,
                 title=data["title"],
                 message=data["message"],
+                in_ui=self.pusher.notices.get(notification_id, ""),
                 actions=tuple(dict(action) for action in extra.get("actions") or ()),
                 tag=tag or f"cave_push_{uuid4().hex[:16]}",
                 notification_id=notification_id,

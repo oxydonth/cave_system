@@ -14,6 +14,15 @@ changes:
         {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
           | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
           "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_stranger(value) -%}
+        {%- set mark = '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]' -%}
+        {%- set seen = namespace(text='') -%}
+        {%- for c in (value | string).split() | join(' ') if c.isprintable() -%}
+        {%- set seen.text = seen.text ~ c -%}
+        {%- endfor -%}
+        {%- set text = (seen.text
+          | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\1')).split() | join(' ') -%}
+        {{ text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}{%- endmacro -%}
         {% set b = state_attr('sensor.cave_batteries', 'batteries') %}
         {% set buy = state_attr('sensor.cave_batteries', 'to_buy') or [] %}
         {% set bare = state_attr('sensor.cave_batteries', 'without_type') or [] %}
@@ -23,7 +32,7 @@ changes:
 
         {% endif %}
         {% if bare %}
-        To change, no type written: {% for n in bare %}{{ cave_name(n) }}{#
+        To change, no type written: {% for n in bare %}{{ cave_stranger(n) }}{#
         #}{% if not loop.last %}, {% endif %}{% endfor %}
 
         {% endif %}
@@ -31,7 +40,7 @@ changes:
         not known yet
         {% else %}
         {% for i in b -%}
-        - {{ cave_name(i.name) }}: **{% if i.outlook == 'weeks' and i.weeks == 1 %}about 1 week{#
+        - {{ cave_stranger(i.name) }}: **{% if i.outlook == 'weeks' and i.weeks == 1 %}about 1 week{#
         #}{% elif i.outlook == 'weeks' %}about {{ cave_number(i.weeks) }} weeks{#
         #}{% else %}{{ cave_word(i.outlook, {'low': 'low',
           'months': 'more than 2 months',

@@ -244,7 +244,7 @@ async def hanging_package(
     copies: list[tuple[str, str]] = []
     hass.bus.async_listen(
         "cave_notify_copy",
-        lambda event: copies.append((event.data["notify_service"], event.data["title"])),
+        callback(lambda event: copies.append((event.data["notify_service"], event.data["title"]))),
     )
     return copies
 
@@ -287,10 +287,12 @@ async def test_a_script_removed_while_it_runs_leaves_the_note_in_the_ui(
     created: list[dict[str, Any]] = []
     hass.bus.async_listen(
         "call_service",
-        lambda event: (
-            created.append(dict(event.data["service_data"]))
-            if event.data["domain"] == "persistent_notification"
-            else None
+        callback(
+            lambda event: (
+                created.append(dict(event.data["service_data"]))
+                if event.data["domain"] == "persistent_notification"
+                else None
+            )
         ),
     )
     begun = running(hass)

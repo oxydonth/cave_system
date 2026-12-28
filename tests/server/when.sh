@@ -12,6 +12,8 @@
 #                            the record says "switching", release 4 is checked out (its own file is
 #                            there) and Home Assistant runs in a new container, not the one with
 #                            the ID OLD: release 4 is being started
+#   when.sh checkout DATA    Git is in the middle of checking out release 4: it waits in the filter
+#                            that the part power-cut has set up for one of its files
 #   when.sh start-owed DATA  a restore has put the state and .env in place and is about to start
 #                            the stack (its marker says "start_owed")
 #
@@ -44,6 +46,7 @@ reached() {
   case "${point}" in
     stopping) grep -q '"phase": "before-switch"' "${record}" 2> /dev/null && says_it_stops ;;
     switching) grep -q '"phase": "switching"' "${record}" 2> /dev/null ;;
+    checkout) test -e /tmp/rehearsal-checkout ;;
     start-owed) grep -q '"start_owed": true' "${data}/.cave/ops/restore.json" 2> /dev/null ;;
     starting)
       grep -q '"phase": "switching"' "${record}" 2> /dev/null &&

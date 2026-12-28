@@ -188,7 +188,7 @@ def test_a_value_of_any_type_never_raises():
             assert isinstance(str(message), str)
             assert isinstance(message.render(GERMAN), str)
     assert word("docker", None).render(GERMAN) == "None"
-    assert msg("health.state", service="a", state=table.Text(lambda _: 5)) == "a: 5"
+    assert msg("health.state", service="a", state=table.Text(lambda *_: 5)) == "a: 5"
 
 
 def test_a_program_that_prints_nothing_has_its_exit_status_in_german():
@@ -337,7 +337,7 @@ def test_a_german_that_cannot_be_written_sends_the_english(ctx, fake_ha, write_t
     fake_ha.services["script"] = ["cave_notify"]
     fake_ha.states[ENTITY] = {"state": "Deutsch"}
 
-    def write(language):
+    def write(language, _quote):
         if language == GERMAN:
             raise ZeroDivisionError
         return "all is well"

@@ -4,7 +4,7 @@
    may call, and on which entities, is fixed in _may (tests/tools/test_cards.py). */
 {   // a block of its own: the names here are not the other cards'
   const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-  const cut = v => { const a = [...String(v).replace(/\s+/g, " ").trim()]; return a.length > 80 ? a.slice(0, 79).join("") + "…" : a.join(""); };
+  const cut = v => { const fold = s => s.replace(/[\p{Z}\t-\r\x1c-\x1f\x85]+/gu, " ").trim(), a = [...fold(fold(String(v)).replace(/\p{C}/gu, "").replace(/(\p{M}{2})\p{M}+/gu, "$1"))]; return a.length > 80 ? a.slice(0, 79).join("").trimEnd() + "…" : a.join(""); };   // as shown.py
 
   let onAt = 0;   // the last "Switch on", not on the element: a redrawn row makes a new one
   class CaveTvCard extends HTMLElement {
@@ -20,9 +20,9 @@
       this._may = may; this._tv = t;
       const lang = /^de/.test(c.language || this._h?.locale?.language) ? "de" : "en", words = new Map(c.words || []);
       this._t = key => words.get(`${lang}.${key}`) ?? words.get(`en.${key}`) ?? key;
-      const s = this._st(t.entity), state = s?.state, cast = this._st(t.cast), playing = ["playing", "paused", "buffering"].includes(cast?.state) ? cast.attributes : {};
+      const s = this._st(t.entity), state = s?.state, cast = this._st(t.cast), playing = ["playing", "paused", "buffering"].includes(cast?.state) ? cast.attributes : {}, title = cut(playing.media_title || "");
       const app = t.apps.find(a => a[0] === s?.attributes.app_id);
-      const said = state !== "on" ? this._t("tvOff") : playing.media_title ? [playing.media_title, playing.app_name].filter(Boolean).map(cut).join(" · ") : app ? app[1] : this._t("tvOn");
+      const said = state !== "on" ? this._t("tvOff") : title ? [title, cut(playing.app_name || "")].filter(Boolean).join(" · ") : app ? app[1] : this._t("tvOn");
       const lost = state === "on" || state === "off" ? "" : `<br>${esc(this._t("tvLost"))}`;
       const out = [`<div class="lines tvline" style="grid-column:1/-1"><b>${esc(t.name)}</b> · ${esc(said)}${lost}</div>`];
       const key = (span, k, icon, label) => out.push(`<button class="act glass tvkey" style="grid-column:span ${span};justify-content:center;padding:0" data-k="${k}" aria-label="${esc(this._t(label))}"><i><ha-icon icon="${icon}"></ha-icon></i></button>`);

@@ -18,6 +18,8 @@ import pytest
 from playwright.sync_api import Browser, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
+from cave_ops import shown as rules
+from tests.difficult_texts import TEXTS
 from tests.e2e import cards_browser as cards
 from tools import household as household_file
 from tools import render_dashboard
@@ -2224,6 +2226,20 @@ def test_the_tvs_title_is_shown_as_text_cut_and_loads_nothing(browser: Browser) 
     assert card.errors == []
 
 
+def test_the_tvs_title_and_app_are_cleaned_and_cut_as_the_module_does(browser: Browser) -> None:
+    """The card cannot call ``shown.py``: the list of difficult texts goes through both."""
+    card = with_tv(browser)
+    for text in TEXTS:
+        said = rules.cut(rules.cleaned(text), 80)
+        tv_is(card, "on", "playing", media_title=text)
+        line = card.js("() => sr('.tvline').textContent")
+        assert line.partition(" \N{MIDDLE DOT} ")[2] == (said or "Netflix"), ascii(text)
+        tv_is(card, "on", "playing", media_title="x", app_name=text)
+        line = card.js("() => sr('.tvline').textContent")
+        both = f"x \N{MIDDLE DOT} {said}" if said else "x"
+        assert line.partition(" \N{MIDDLE DOT} ")[2] == both, ascii(text)
+
+
 @pytest.mark.parametrize(
     "script",
     [
@@ -3567,6 +3583,32 @@ def test_a_tap_on_the_appointment_chip_opens_the_page_in_german(
 
     assert card.js("location.pathname") == "/cave-heating/appointments"
     assert card.calls() == []
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_an_appointments_title_is_cleaned_and_cut_as_the_module_does(
+    browser: Browser, name: str
+) -> None:
+    """The card cannot call ``shown.py``: the list of difficult texts goes through both. Of a title
+    of which nothing is left the time stays."""
+    card = open_appointments_wall(browser, [LATER], name=name)
+    _, attributes = LATER
+    ordinary = "Zahnärztin (Kontrolle) & Prophylaxe - 1. Stock"
+    at_the_limit = ["x" * 60, "x" * 61, "x" * 58 + " yyy"]
+    for text in [*TEXTS, ordinary, *at_the_limit, "\N{ZERO WIDTH SPACE}"]:
+        said = rules.cut(rules.cleaned(text), 60)
+        changed = [CALENDARS[0], "off", attributes | {"message": text}]
+        card.js("([e, s, a]) => { S(e, s, a); push(); }", changed)
+        chip = card.js("() => sr('.chip.appt').textContent")
+        assert chip == ("Next at 15:00" + (f" · {said}" if said else "")), ascii(text)
+    assert card.errors == []
+
+
+def test_a_whole_day_without_a_title_that_shows_is_still_said(browser: Browser) -> None:
+    day = ("2027-03-10 00:00:00", "2027-03-11 00:00:00", "\N{ZERO WIDTH SPACE} \N{SOFT HYPHEN}")
+    card = open_appointments_wall(browser, [appointment(*day, all_day=True)])
+
+    assert appointment_chips(card) == ["Next today, all day"]
 
 
 def test_a_hostile_appointment_title_stays_text_and_is_cut(browser: Browser) -> None:
