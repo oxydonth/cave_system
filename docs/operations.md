@@ -1552,19 +1552,29 @@ that release when it is empty or holds nothing but the beginning of it. While an
 another command waits for it: `cave update` up to ten minutes, any other (and `cave update --check`) up to
 30 seconds. If it says `the checkout could not be made
 whole`, the reason follows; the mark stays, and the next command tries again. By hand, `/opt/cave/.git/cave-checkout`
-names the release from before (its first word). Git's index goes first, since a cut can leave it
-such that `git checkout` refuses or passes over `cave`; Git writes it anew. Remove the mark afterwards,
+names the release from before (its first word) and the other one (its second). Git's index goes first, since
+a cut can leave it such that `git checkout` refuses or passes over `cave`. `git read-tree` writes it anew for
+the other release, so that the checkout removes the files that only that one has. Remove the mark afterwards,
 whichever release you check out:
 
 ```bash
-sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock
+sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock /opt/cave/.git/HEAD.lock
+sudo -u cave git -C /opt/cave read-tree "$(cut -d ' ' -f 2 /opt/cave/.git/cave-checkout)"
 sudo -u cave git -C /opt/cave checkout --force --detach "$(cut -d ' ' -f 1 /opt/cave/.git/cave-checkout)"
 sudo rm /opt/cave/.git/cave-checkout
 sudo ./cave update --recover
 ```
 
 An update from a release that does not have this step yet leaves no mark: cut off in that second, it needs
-`sudo -u cave git -C /opt/cave checkout --force --detach <release>` by hand, with the release that was installed.
+the same by hand, with the names of the two releases. Git leaves its lock file, and would refuse without
+the first line:
+
+```bash
+sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock /opt/cave/.git/HEAD.lock
+sudo -u cave git -C /opt/cave read-tree <the new release>
+sudo -u cave git -C /opt/cave checkout --force --detach <the release that was installed>
+sudo ./cave update --recover
+```
 
 **Rare cases that no run puts right by itself:**
 

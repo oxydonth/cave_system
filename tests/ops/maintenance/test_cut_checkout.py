@@ -296,6 +296,46 @@ def test_a_way_back_cut_off_in_its_checkout_is_finished(releases, cut, killed, r
     assert releases.schema() == BASE
 
 
+@pytest.mark.parametrize("new_knows", [True, False])
+@pytest.mark.parametrize("way", ["to a release", "back"])
+def test_one_whole_release_with_the_script_of_the_other_is_put_right(
+    two_releases, monkeypatch, killed, run_cave, way, new_knows
+):
+    """A cut just before ``cave`` is renamed. Either script starts either release, and the update
+    is still under way in the record, so the recovery ends it."""
+    server = two_releases(new_knows=new_knows)
+    root, real, cut_at = server.root, os.replace, 1
+    if way == "back":
+        server.stack.unhealthy.add(NEW)
+        cut_at = 2
+    renames = []
+
+    def replace(source, target, **more):
+        if str(target) == str(root / "cave"):
+            renames.append(source)
+            if len(renames) == cut_at:
+                raise killed
+        return real(source, target, **more)
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(killed):
+        run_cave("update")
+    monkeypatch.setattr(os, "replace", real)
+    assert server.record()["switch"] is not None
+    if (root / ".git" / _server.CHECKOUT_MARKER).exists():
+        let_the_locks_go(root)
+    assert run_entry(root).returncode == 0
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == 2, result.err
+    assert server.record()["switch"] is None
+    assert run_entry(root).stdout == f"{BASE} gone\n"
+    assert git("describe", "--tags", "--exact-match", cwd=root) == BASE
+    assert git("status", "--porcelain", "--untracked-files=all", cwd=root) == ""
+    assert server.schema() == server.stack.running == BASE
+
+
 def test_git_itself_killed_while_it_writes(releases, ctx):
     """The files as Git leaves them, not as this file believes: a filter kills it at one file."""
     root = releases.root
@@ -619,14 +659,15 @@ def test_the_script_is_not_hidden_after_a_checkout_by_hand(releases, repo_root, 
     assert not (root / ".git" / _server.CHECKOUT_MARKER).exists()
 
 
+@pytest.mark.parametrize("after", [3, 6])  # 6: files that only the other release has are there
 @pytest.mark.parametrize("way", ["to a release", "back"])
-def test_the_way_by_hand(releases, cut, killed, ctx, way):
+def test_the_way_by_hand(releases, cut, killed, ctx, way, after):
     """What docs/operations.md gives for a repair that fails, from the state a cut leaves."""
     root = releases.root
     base, new = releases.commit_of(BASE), releases.commit_of(NEW)
     if way == "back":
         git("checkout", "-q", "--detach", new, cwd=root)
-    cut(3)
+    cut(after)
     change = {
         "back": partial(_server.check_out_exactly, ctx, base, new, remove_added=True),
         "to a release": partial(_server.check_out, ctx, new, base),
@@ -638,12 +679,36 @@ def test_the_way_by_hand(releases, cut, killed, ctx, way):
 
     (root / ".git" / "index").unlink()
     (root / ".git" / "index.lock").unlink()
-    git("checkout", "-q", "--force", "--detach", marker.read_text().split()[0], cwd=root)
+    whole, other, _start = marker.read_text().split()
+    git("read-tree", other, cwd=root)
+    git("checkout", "-q", "--force", "--detach", whole, cwd=root)
     marker.unlink()
 
     ran = run_entry(root)
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"{BASE} gone\n", "")
-    assert git("diff", "HEAD", "--name-only", cwd=root) == ""
+    assert git("status", "--porcelain", "--untracked-files=all", cwd=root) == ""
+
+
+def test_the_way_by_hand_without_a_marker(releases):
+    """The update to the first release with the marker leaves none. Git itself is killed here."""
+    root = releases.root
+    (root / ".git" / "info" / "attributes").write_text("ops/cave_ops/z_last.py filter=kill\n")
+    git("config", "filter.kill.smudge", "kill -9 $PPID; cat", cwd=root)
+    again = ["git", "checkout", "-q", "--force", "--detach"]
+    subprocess.run([*again, NEW], cwd=root, check=False, capture_output=True)
+    assert (root / ".git" / "index.lock").exists()
+    git("config", "--remove-section", "filter.kill", cwd=root)
+    refused = subprocess.run([*again, BASE], cwd=root, check=False, capture_output=True)
+    assert refused.returncode == 128  # so the lock has to go first
+
+    (root / ".git" / "index").unlink()
+    (root / ".git" / "index.lock").unlink()
+    git("read-tree", NEW, cwd=root)
+    git("checkout", "-q", "--force", "--detach", BASE, cwd=root)
+
+    ran = run_entry(root)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"{BASE} gone\n", "")
+    assert git("status", "--porcelain", "--untracked-files=all", cwd=root) == ""
 
 
 def test_a_way_back_from_a_third_release_is_finished(releases, repo_root, cut, killed, ctx):
@@ -728,7 +793,7 @@ def test_a_marker_that_goes_while_its_lock_is_taken_is_none(releases, monkeypatc
         (["watch"], 30),
     ],
 )
-def test_how_long_a_command_waits(releases, monkeypatch, argv, seconds):
+def test_how_long_a_command_waits(releases, monkeypatch, capsys, argv, seconds):
     marker = releases.root / ".git" / _server.CHECKOUT_MARKER
     marker.touch()
     entry = runpy.run_path(str(releases.root / "cave"), run_name="cave_under_test")
@@ -741,6 +806,8 @@ def test_how_long_a_command_waits(releases, monkeypatch, argv, seconds):
         assert entry["_claim"](str(marker)) == -1
 
     assert clock[0] - 1000 == pytest.approx(seconds, abs=1)
+    waiting = "cave: another command changes the release; waiting for it ...\n"
+    assert capsys.readouterr().err == waiting  # once
 
 
 # ------------------------------------------------------------------------------ Git refuses

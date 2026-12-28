@@ -18,6 +18,8 @@ MARKER_WAIT = 30.0
 UPDATE_WAIT = 600.0
 """``cave update`` waits so long: at boot the watch may have begun the repair on a slow disk, and
 the recovery runs once."""
+MARKER_NOTICE = 5.0
+"""Seconds after which a command that waits says so."""
 
 
 def _git(root: str, *args: str, stdin: bytes = b"") -> bytes:
@@ -43,7 +45,8 @@ def _claim(marker: str) -> int:
 
     # The release check ends itself after 90 seconds, and its unit after two minutes.
     update = sys.argv[1:2] == ["update"] and "--check" not in sys.argv
-    until = time.monotonic() + (UPDATE_WAIT if update else MARKER_WAIT)
+    begun, told = time.monotonic(), False
+    until = begun + (UPDATE_WAIT if update else MARKER_WAIT)
     while time.monotonic() < until:
         try:
             fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -54,6 +57,9 @@ def _claim(marker: str) -> int:
             if os.fstat(fd).st_nlink:
                 return fd
         except BlockingIOError:
+            if not told and time.monotonic() - begun >= MARKER_NOTICE:
+                told = True
+                sys.stderr.write("cave: another command changes the release; waiting for it ...\n")
             time.sleep(0.1)
         os.close(fd)
     return -1
@@ -158,9 +164,10 @@ def _finish_checkout(root: str) -> None:
         cause = (getattr(error, "stderr", b"") or b"").decode(errors="replace").strip()
         say(
             f"cave: the checkout could not be made whole: {cause or error}. As root, `cave` tries "
-            "again each time. By hand, as the owner of the checkout: remove `.git/index`, "
-            "`git checkout --force --detach <release>`, then remove `.git/cave-checkout` "
-            "(docs/operations.md, Interrupted updates).\n"
+            "again each time. By hand, as the owner of the checkout: remove `.git/index` and "
+            "`.git/*.lock`, `git read-tree <the other release>`, `git checkout --force --detach "
+            "<the release from before>`, then remove `.git/cave-checkout` (docs/operations.md, "
+            "Interrupted updates).\n"
         )
     finally:
         os.close(fd)
