@@ -1,6 +1,7 @@
 """The demo runs every optional block of ``heating.yaml`` and every optional file, or says why
 not (``tests.docs.contracts.LEFT_OUT``), and what it has of them is valid and fits together."""
 
+import dataclasses
 from collections.abc import Collection
 from datetime import date
 from pathlib import Path
@@ -60,13 +61,7 @@ def test_every_optional_file_is_in_the_demo_or_left_out_with_a_reason() -> None:
 
 def test_a_new_block_or_file_would_be_named() -> None:
     assert missing_blocks({*schema._TOP_KEYS, "new_block"}, demo_heating()) == ["new_block"]
-    new = integrations.Integration(
-        **{
-            **{f: getattr(integrations.TV, f) for f in integrations.TV.__dataclass_fields__},
-            "name": "new.yaml",
-            "demo_source": Path("sim") / "demo" / "new.yaml",
-        }
-    )
+    new = dataclasses.replace(integrations.TV, key="new")
     assert missing_files([*integrations.ROWS, new]) == ["new.yaml"]
 
 

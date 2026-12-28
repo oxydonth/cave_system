@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from cave_ops import bins, dwd
+from cave_ops import bins, dwd, integrations
 from cave_ops.commands import restore
 
 CONTAINER = ["docker", "compose", "run"]
@@ -83,7 +83,7 @@ def test_root_gives_the_copy_it_left_earlier_to_the_directorys_owner(ctx, owners
     owners.roots.add(target)
     owners.as_root()
 
-    assert dwd.store_applied(ctx, content) is (content != WEATHER)
+    assert integrations.DWD.store_applied(ctx, content) is (content != WEATHER)
 
     assert target.read_bytes() == content
     assert mode(target) == 0o600
@@ -95,7 +95,7 @@ def test_the_service_user_leaves_the_copy_of_root_readable(ctx, owners):
     put(target, WEATHER)
     owners.roots.add(target)
 
-    assert dwd.store_applied(ctx, WEATHER) is False
+    assert integrations.DWD.store_applied(ctx, WEATHER) is False
 
     assert mode(target) == 0o644
     assert owners.of(target) == 0
@@ -133,14 +133,14 @@ def test_the_bins_copy_of_root_is_treated_the_same(ctx, owners, root):
     if root:
         owners.as_root()
 
-    assert bins.store_applied(ctx, BINS) is False
+    assert integrations.BINS.store_applied(ctx, BINS) is False
 
     assert target.read_bytes() == BINS
     assert (mode(target), owners.of(target)) == ((0o600, owners.me) if root else (0o644, 0))
 
 
 def updates_check(ctx) -> None:
-    result, _messages = dwd.validation_result(ctx)
+    result, _messages = integrations.DWD.validation_result(ctx)
     assert result.ok
 
 

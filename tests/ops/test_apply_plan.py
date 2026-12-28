@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from cave_ops import integrations
 from cave_ops.runner import Result
 
 CONTAINER = ["docker", "compose", "run"]
@@ -236,11 +237,9 @@ def test_the_check_of_an_applied_copy_takes_an_old_version(
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0], seen)
     assert run_cave("apply").code == 0
-    from cave_ops import plan
-
     seen.clear()
     one_offs(fake_runner, home, [0], seen)
-    result, _ = plan.validation_result(ctx)
+    result, _ = integrations.PLAN.validation_result(ctx)
 
     assert result.ok
     validator = next(args for args in seen if VALIDATOR in args)
@@ -274,8 +273,6 @@ def test_the_plans_validator_gets_the_cameras_yaml_it_is_applied_with(
     ctx, home, run_cave, fake_runner, fake_ha, write_token
 ):
     """At `apply` the edited file; for the check of an update and a restore the applied copy."""
-    from cave_ops import plan
-
     write_token()
     home.edited("cameras").write_text(CAMERAS)
     seen: list[tuple[str, ...]] = []
@@ -291,7 +288,7 @@ def test_the_plans_validator_gets_the_cameras_yaml_it_is_applied_with(
     home.edited("cameras").write_text("edited since\n")
     seen.clear()
     one_offs(fake_runner, home, [0], seen)
-    checked, _ = plan.validation_result(ctx)
+    checked, _ = integrations.PLAN.validation_result(ctx)
 
     assert checked.ok
     assert seen[0][-2] == "--cameras"

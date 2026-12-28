@@ -38,7 +38,7 @@ def test_commands_the_watch_does_not_run_are_not() -> None:
         "ops/cave_ops/commands/backup.py",
         "ops/cave_ops/commands/restore.py",
         "ops/cave_ops/commands/update.py",
-        "ops/cave_ops/costs.py",
+        "ops/cave_ops/optional_file.py",
         "scripts/systemd/cave-backup.service",
         "tests/server/05-update.sh",
     ):
@@ -104,5 +104,8 @@ def test_the_command_prints_only_the_tested_changes() -> None:
 
 def test_a_change_the_watch_does_not_test_prints_nothing() -> None:
     assert (
-        scope.watched(["compose.yaml", "tools/render_dashboard.py", "ops/cave_ops/costs.py"]) == []
+        scope.watched(
+            ["compose.yaml", "tools/render_dashboard.py", "ops/cave_ops/optional_file.py"]
+        )
+        == []
     )

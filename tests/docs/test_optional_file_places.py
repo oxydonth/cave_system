@@ -20,9 +20,7 @@ import pytest
 import yaml
 
 from cave_ops import integrations
-from cave_ops.commands import apply
 from cave_ops.integrations import Integration
-from cave_ops.state import MOUNT_DIRS
 from cave_ops.texts import TEXTS
 from tests.docs import contracts
 from tests.ops import test_validators
@@ -69,7 +67,6 @@ EVERY_FILE = (
         "ops/cave_ops/texts.py: `what.<key> validator`",
         lambda row: f"what.{row.validator}" in TEXTS,
     ),
-    Place("ops/cave_ops/commands/apply.py: HELP", lambda row: f"cave/{row.name}" in apply.HELP),
     Place(
         "tools/render_dashboard.py: the option and `_OPTIONAL_FILES`",
         lambda row: (
@@ -143,10 +140,6 @@ INTEGRATION = (
         ),
     ),
     Place(
-        "ops/cave_ops/state.py: MOUNT_DIRS",
-        lambda row: f"custom_components/{row.component}" in MOUNT_DIRS,
-    ),
-    Place(
         "homeassistant/configuration.yaml: the integration's empty entry",
         lambda row: f"\n{row.component}:\n" in _text("homeassistant/configuration.yaml"),
     ),
@@ -193,9 +186,7 @@ def test_a_new_optional_file_is_told_every_place(model: Integration) -> None:
     pump = dataclasses.replace(
         model,
         key="pump",
-        name="pump.yaml",
         component="cave_pump" if model.component else None,
-        demo_source=Path("sim") / "demo" / "pump.yaml",
         generator_flag="--pump",
     )
 

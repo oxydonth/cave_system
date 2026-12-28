@@ -25,16 +25,6 @@ COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
 # The other applied copies are `Integration.applied_in_container` (`integrations.py`).
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
-# The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
-LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
-# The cameras' validator, beside the generator (concept sections 4.5 and 20.4, work package 74).
-CAMERAS_VALIDATOR = f"{CONTAINER_TOOLS}/cameras.py"
-# The TV's validator, beside the generator (concept sections 4.5 and 23.3, work package 82).
-TV_VALIDATOR = f"{CONTAINER_TOOLS}/tv.py"
-# The household's validator, beside the generator (concept sections 4.5 and 24, work package 91).
-HOUSEHOLD_VALIDATOR = f"{CONTAINER_TOOLS}/household.py"
-# The floor plan's validator, beside the generator (concept sections 4.5 and 6, work package 68).
-PLAN_VALIDATOR = f"{CONTAINER_TOOLS}/plan.py"
 
 
 def default_data_dir(root: Path, environ: Mapping[str, str]) -> Path:

@@ -25,9 +25,8 @@ import shlex
 import stat
 from typing import TYPE_CHECKING, Any, Final
 
-from . import nofollow
+from . import nofollow, optional_file
 from .container import run_in_homeassistant
-from .heating import refused
 from .nofollow import NotRegularFile
 from .paths import CONTAINER_CONFIG
 from .runner import Result
@@ -36,9 +35,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from .context import Context
+    from .integrations import Integration, Others, Verdict
 
 VALIDATOR_MODULE = "custom_components.cave_bins.validate"
-STAGED_PREFIX = ".validating-"
 # One byte more than the validator takes, so that it can say that a calendar is too large.
 READ_AT_MOST: Final = 2 * 1024 * 1024 + 1
 AGAIN: Final = "a changed `match` or a new bin needs the calendar again"
@@ -111,54 +110,39 @@ def tighten(ctx: Context, path: Path, holds: str) -> None:
         os.close(fd)
 
 
-def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[str, ...]]:
-    """Validate exactly these bytes of ``bins.yaml`` (``parcels.validate``'s way). The calendar
-    is not looked at."""
-    tighten(ctx, ctx.paths.edited("bins"), "may hold the home's address")
-    try:
-        staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
-    except NotRegularFile as error:
-        return refused(error)
-    with staging:
-        name = staging.add(content, STAGED_PREFIX, ".yaml", 0o600)
-        container_file = f"{CONTAINER_CONFIG}/cave/{name}"
-        result = run_in_homeassistant(
-            ctx, ["-m", VALIDATOR_MODULE, container_file], workdir=CONTAINER_CONFIG
-        )
-    lines = (line.rstrip().replace(container_file, label) for line in result.output.splitlines())
-    return result, tuple(line for line in lines if line.strip())
+def validate(
+    ctx: Context, row: Integration, content: bytes, label: str, heating: bytes, others: Others
+) -> Verdict:
+    """As ``optional_file.validate``, after taking the edited file from others. The calendar is
+    not looked at."""
+    tighten(ctx, row.edited(ctx.paths), "may hold the home's address")
+    return optional_file.validate(ctx, row, content, label, heating, others)
 
 
-def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
-    """The applied ``bins.yaml``, for ``update``'s and ``restore``'s check of a release."""
-    paths = ctx.paths
-    try:
-        content = nofollow.read_bytes(paths.applied("bins"), paths.data)
-    except NotRegularFile as error:
-        return refused(error)
-    return validate(ctx, content, str(paths.applied("bins")))
+def validation_result(ctx: Context, row: Integration) -> Verdict:
+    """As ``optional_file.validation_result``; it takes the edited file from others too."""
+    return optional_file.validation_result(ctx, row, validate)
 
 
-def store_applied(ctx: Context, content: bytes | None) -> bool:
+def store_applied(ctx: Context, row: Integration, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, set the change mark and take the calendar's dates,
     or remove both files for ``None``. Returns whether anything changed. Validate first:
     ``apply`` does."""
     paths = ctx.paths
+    applied = row.applied(paths)
     if content is None:
         dates = nofollow.remove(paths.bins_dates, paths.data)
-        return nofollow.remove(paths.applied("bins"), paths.data) or dates
-    changed = not nofollow.holds(paths.applied("bins"), paths.data, content)
+        return nofollow.remove(applied, paths.data) or dates
+    changed = not nofollow.holds(applied, paths.data, content)
     marked = False
     if changed:
         # Before the copy is replaced: after a stop in between, the next run sees the difference
         # again.
         marked = _set_mark(ctx, content)
-    if changed or left_to_root(ctx, paths.applied("bins")):
-        nofollow.replace(
-            paths.applied("bins"), paths.data, content, 0o600, ".bins-", directory_owner=True
-        )
+    if changed or left_to_root(ctx, applied):
+        nofollow.replace(applied, paths.data, content, row.mode, ".bins-", directory_owner=True)
     else:
-        tighten(ctx, paths.applied("bins"), "may hold the home's address")
+        tighten(ctx, applied, "may hold the home's address")
     return _take_calendar(ctx, changed) or marked or changed
 
 
@@ -198,7 +182,7 @@ def _set_mark(ctx: Context, content: bytes) -> bool:
     paths = ctx.paths
     try:
         with nofollow.Staging(paths.ha_config / "cave", paths.data) as staging:
-            name = staging.add(content, STAGED_PREFIX, ".yaml", 0o600)
+            name = staging.add(content, optional_file.STAGED_PREFIX, ".yaml", 0o600)
             result = run_in_homeassistant(
                 ctx,
                 [

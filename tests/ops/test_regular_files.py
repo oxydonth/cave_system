@@ -17,7 +17,7 @@ import threading
 
 import pytest
 
-from cave_ops import cooling, costs, garage, heating, nofollow
+from cave_ops import heating, integrations, nofollow
 from cave_ops.commands import _archives, _server, _update_dashboard, status
 from cave_ops.errors import CaveError
 from cave_ops.ha import read_token, urllib_transport
@@ -153,24 +153,23 @@ def test_a_linked_applied_heating_yaml_is_rejected_and_never_staged(
 
 
 @pytest.mark.parametrize(
-    ("module", "applied"),
+    ("row", "linked"),
     [
-        (costs, "costs"),
-        (garage, "garage"),
-        (cooling, "cooling"),
-        (costs, "heating"),
-        (cooling, "heating"),
+        pytest.param(row, key, id=f"{row.key}-{key}")
+        for row in integrations.ROWS
+        for key in (row.key, *(["heating"] if row.against_heating else []), *row.needs)
     ],
 )
 def test_a_linked_applied_copy_is_rejected_by_each_validation(
-    ctx, home, outside, fake_runner, module, applied
+    ctx, home, outside, fake_runner, row, linked
 ):
+    """The row's own copy, and each that its validator reads beside it."""
     seen = staged_contents(fake_runner, home)
-    for name in ("costs", "garage", "cooling"):
-        home.applied(name).write_text(VALID)
-    link(home.applied(applied), outside / "file")
+    for other in integrations.ROWS:
+        other.applied(home).write_text(VALID)
+    link(home.applied(linked), outside / "file")
 
-    result, messages = module.validation_result(ctx)
+    result, messages = row.validation_result(ctx)
 
     assert result.returncode == 1
     assert "is not a regular file" in messages[0]
@@ -377,19 +376,12 @@ def test_a_file_saved_anew_during_the_backup_is_archived_as_it_is_then(home, tmp
 
 
 # ------------------------------------------------------- removing an applied copy (apply)
-@pytest.mark.parametrize(
-    ("module", "applied", "linked"),
-    [
-        (costs, "costs", ".applied"),
-        (garage, "garage", ".applied"),
-        (cooling, "cooling", ".applied"),
-        (costs, "costs", "cave"),
-    ],
-)
+@pytest.mark.parametrize("linked", [".applied", "cave"])
+@pytest.mark.parametrize("row", integrations.ROWS, ids=lambda row: row.key)
 def test_removing_an_applied_copy_removes_nothing_through_a_linked_directory(
-    ctx, home, outside, module, applied, linked
+    ctx, home, outside, row, linked
 ):
-    name = home.applied(applied).name
+    name = row.name
     if linked == "cave":
         (outside / ".applied").mkdir()
         kept = outside / ".applied" / name
@@ -400,16 +392,16 @@ def test_removing_an_applied_copy_removes_nothing_through_a_linked_directory(
     kept.write_text(OUTSIDE)
     link(directory, outside)
 
-    assert module.store_applied(ctx, None) is False
+    assert row.store_applied(ctx, None) is False
     assert kept.read_text() == OUTSIDE
 
 
 def test_removing_an_applied_copy_removes_a_regular_one(ctx, home):
     home.applied("garage").write_text(VALID)
 
-    assert garage.store_applied(ctx, None) is True
+    assert integrations.GARAGE.store_applied(ctx, None) is True
     assert not home.applied("garage").exists()
-    assert garage.store_applied(ctx, None) is False
+    assert integrations.GARAGE.store_applied(ctx, None) is False
 
 
 def test_a_tree_is_removed_without_following_a_link_in_it(tmp_path, outside):
