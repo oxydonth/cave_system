@@ -229,12 +229,20 @@ def _all(hooks: list[str], of: str) -> str:
     return f"  {', then '.join(hooks)}{of}: every feature in its order"
 
 
+#: What a feature will be asked by an entity or the download, in no order that counts, and
+#: ``turn``, which is not guarded, since a refusal has to reach the person. Work package 118 adds
+#: these five; what they give is in the other files.
+ASKED: Final = frozenset({"is_on", "attributes", "turn", "reports", "download"})
+
+
 class Hooks:
     """Which feature's hook the controller calls, in the order it does."""
 
     #: Every hook of the interface, a new one included.
     NAMES: Final = tuple(
-        name for name, item in vars(Feature).items() if callable(item) and not name.startswith("_")
+        name
+        for name, item in vars(Feature).items()
+        if callable(item) and not name.startswith("_") and name not in ASKED
     )
 
     def __init__(self, runtime: HeatingRuntime) -> None:
