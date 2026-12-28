@@ -141,7 +141,7 @@ recipients, ...)` replaces the `send_...` methods. Move the dry air hint and the
 *Done.* [Work package 118](../work-packages/118-what-a-feature-declares.md) (#385, #388, #391, #393, #394). A feature's class
 says which entities it has, what the download shows of it, what it sends and the words of the notice. The places in the
 controller's five files went from 301 to 118 for all features together; "Dry air" needs 2, before 21. What stays by hand
-is a feature that others ask by name, and the numbers and dates.
+is a feature that others ask by name, and the classes of sensors, numbers, dates and buttons.
 
 ### The other integrations and the generators
 
@@ -227,7 +227,8 @@ fails half-way (F6.5, #347); test files have names that say what they test (F9.5
 `compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the Python 3.11 tools are held (F10.1, #343,
 #347). `up` refuses while an update or a restore is pending, which is what F6.4 asked for, except where the update only
 waits for the owner or for a service that does not start (#358).
-A floor per package fails the pipeline, and so does a module that no test runs (F9.7, #377).
+A floor per package fails the pipeline, and so does a module that no test runs (F9.7, #377). The tests of the garage
+door's `kinds.py`, which F9.7 asked for as well, wait while the door is paused.
 
 ### Documents and process
 
@@ -257,9 +258,9 @@ controller's list.
 *Cost.* A new package has to choose one of them, and a change to one has to be made in the others by hand.
 *Recommendation.* One module with named rules, copied and held identical by a test, as `hiding.py`, `language.py` and
 `stored.py` are.
-*Done.* `shown.py`, the same file in six places, with a rule for each purpose (#383, #387). What cannot call it, the
+*Done.* `shown.py`, the same file in seven places, with a rule for each purpose (#383, #387, #389). What cannot call it, the
 templates and the cards, is compared with it by tests. The concept's section 6 says which text takes which rule; the
-notices and the dashboards follow it for what comes from outside (#389, #392).
+notices and the generated dashboards follow it for what comes from outside (#389, #392).
 
 **F6 — How a changed unit reaches the server** (low, a decision).
 *Evidence.* An update installs no systemd unit; the provisioning does, by hand. `cave status` and `cave watch` name what differs
@@ -391,7 +392,7 @@ three partly and one is open.
 | F9.3 The rehearsal failed and nothing recorded why | done: a failed image pull, found from the log in [#170](https://github.com/oxydonth/cave_system/issues/170); the pull is tried again since #172 |
 | F9.4 One image is pulled by a test | done: #347 |
 | F9.5, F9.6 Names of tests, a path of the rehearsal | done: #343 |
-| F9.7 Coverage has no limit | done: #377, as C7 |
+| F9.7 Coverage has no limit | done: #377, as C7; the garage door's tests wait while it is paused |
 | F10.1 Versions held by nothing | done: #343, #347 |
 | F10.2 A boolean from `async_setup_entry` | open: Home Assistant still allows it to custom integrations. Next: with the next monthly version, in the pull request that raises the pin |
 | F11.1 The planning documents' state and size | partly: state, files and contracts (WP61); the size is D4, step 2 |
