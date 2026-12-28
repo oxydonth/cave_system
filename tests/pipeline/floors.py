@@ -6,7 +6,8 @@ parts put together. It reads the data of coverage (``.coverage``) and fails for 
 * a module of ``PLACES`` that no test ran: of a module with functions not one line inside a
   function ran (an import alone runs every ``def`` line), of any other not one statement. A module
   that cannot show in the data is named in ``NOT_RUN`` with its reason, and the name fails once it
-  is no longer needed.
+  is no longer needed. It is no proof of a test: a module that calls a function of its own while
+  it is imported counts as run by the import.
 * a package below its floor in ``FLOORS``, in the number of ``coverage report``: covered lines and
   branches of all of them. A package is an integration of ``custom_components``, or one of the
   other directories of ``PLACES`` as a whole.
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import sys
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -149,8 +151,8 @@ def problems(
 ) -> list[str]:
     """What is wrong, one line each."""
     found = [
-        f"{module.path}: no test ran it (0 lines of its functions, or of the module when it has "
-        "none; the bound is 1)"
+        f"{module.path}: no test ran it. Test what it does, or name it in NOT_RUN when its tests "
+        "run it where coverage does not look"
         for module in modules
         if not module.ran and module.path not in not_run
     ]
@@ -178,8 +180,9 @@ def main(
     floors: Mapping[str, int] = FLOORS,
     not_run: Mapping[str, str] = NOT_RUN,
 ) -> int:
-    """Check the data file named in ``argv``, by default ``.coverage`` in ``root``."""
-    data_file = Path(argv[0]) if argv else root / ".coverage"
+    """Check the data file named in ``argv``, by default the one coverage writes: the variable
+    ``COVERAGE_FILE``, or ``.coverage`` in ``root``."""
+    data_file = Path(argv[0] if argv else os.environ.get("COVERAGE_FILE") or root / ".coverage")
     try:
         modules = measure(root, data_file)
     except ValueError as error:

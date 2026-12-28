@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -133,3 +134,14 @@ def test_the_floors_and_exceptions_name_what_the_checkout_has():
         assert (floors.REPO / name).exists(), name
     measured = (floors.REPO / "Makefile").read_text(encoding="utf-8")
     assert "COV_ARGS := $(addprefix --cov=,$(TYPED_DIRS)) --cov=cave_ops" in measured
+    typed = re.search(r"^TYPED_DIRS := (\w+) \$\(foreach dir,([\w ]+),", measured, re.MULTILINE)
+    assert typed
+    assert {typed[1], *typed[2].split(), "ops"} == set(floors.PLACES)
+
+
+def test_it_reads_the_file_that_coverage_was_told_to_write(checkout, capsys, monkeypatch):
+    """An old ``.coverage`` beside it must not answer for the run."""
+    monkeypatch.setenv("COVERAGE_FILE", str(checkout / "elsewhere"))
+
+    assert floors.main([], root=checkout) == 1
+    assert "elsewhere holds no coverage data" in capsys.readouterr().out
