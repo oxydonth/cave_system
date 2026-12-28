@@ -884,7 +884,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             return
         self._hand_over(instance)
         if (sent_to := instance.withdraw()) is not None:
-            self.host.clear_hint(GUEST_KEY, sent_to)
+            self.host.clear(GUEST_KEY, sent_to)
 
     def _hand_over(self, guest: GuestMode) -> None:
         """The block is gone: the home takes over since when the residents have been gone, or a
@@ -896,7 +896,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_hint(GUEST_KEY, orphan)
+            self.host.clear(GUEST_KEY, orphan)
 
     def hears(self) -> Iterable[str]:
         return () if self.instance is None else (self.instance.config.entity,)
@@ -945,7 +945,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             ),
         )
         if outcome.clear is not None:
-            host.clear_hint(GUEST_KEY, outcome.clear)
+            host.clear(GUEST_KEY, outcome.clear)
         if outcome.message is None:
             return
         standing = guest.standing
@@ -1006,7 +1006,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
     def drop(self, instance: NewDevices | None, now: datetime) -> None:
         self.stopping(now)
         if instance is not None and (sent_to := instance.withdraw()) is not None:
-            self.host.clear_hint(QUESTION_KEY, sent_to)
+            self.host.clear(QUESTION_KEY, sent_to)
 
     def stopping(self, now: datetime) -> None:
         if self._unsub is not None:
@@ -1016,7 +1016,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_hint(QUESTION_KEY, orphan)
+            self.host.clear(QUESTION_KEY, orphan)
 
     @callback
     def _on_registry(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
@@ -1053,7 +1053,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
             now, host.guest_on, partial(names_by_hash, host.hass, devices.digest)
         )
         if outcome.clear is not None:
-            host.clear_hint(QUESTION_KEY, outcome.clear)
+            host.clear(QUESTION_KEY, outcome.clear)
         if outcome.message is None:
             return
         until = devices.until
@@ -1524,7 +1524,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         self._stop_listening()
         if instance is not None:
             for key in instance.close():
-                self.host.clear_hint(key, instance.config.recipients)
+                self.host.clear(key, instance.config.recipients)
 
     def stopping(self, now: datetime) -> None:
         self._stop_listening()
@@ -1596,7 +1596,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         if outcome.warm_outside and host.airing is not None:
             host.airing.warm_outside(now)
         for key in outcome.clear:
-            host.clear_hint(key, hints.config.recipients)
+            host.clear(key, hints.config.recipients)
         for message in outcome.messages:
             host.send_hint(message, hints.config.recipients)
 
@@ -2085,7 +2085,7 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         """A message of the check, or its removal from the phones named now (5.16). The
         removal does not ask what was sent: a message can stand longer than a restart."""
         if message.message is None:
-            self.host.clear_hint(message.key, recipients)
+            self.host.clear(message.key, recipients)
         else:
             self.host.send_radiator(message, recipients)
 
@@ -2239,12 +2239,12 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     def drop(self, instance: DryAir | None, now: datetime) -> None:
         """The block is gone: a message that stands is removed."""
         if instance is not None and (sent_to := instance.withdraw()) is not None:
-            self.host.clear_hint(DRY_KEY, sent_to)
+            self.host.clear(DRY_KEY, sent_to)
 
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_hint(DRY_KEY, orphan)
+            self.host.clear(DRY_KEY, orphan)
 
     def stopping(self, now: datetime) -> None:
         if self.instance is not None:
@@ -2294,7 +2294,7 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
             return
         outcome = dry.step(now, self._readings(dry, now), self._conditions(dry, now, away))
         if outcome.clear is not None:
-            host.clear_hint(DRY_KEY, outcome.clear)
+            host.clear(DRY_KEY, outcome.clear)
         if outcome.message is not None:
             # Removed before it went (DA9): then it does not go.
             host.send_dry_air(

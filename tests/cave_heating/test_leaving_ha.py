@@ -856,7 +856,7 @@ async def test_no_warning_about_a_message_that_fails_names_the_note(
     await hass.async_block_till_done()
     found = _warnings(caplog)
     assert "could not be shown" in found
-    assert "before the queued message" in found
+    assert "before a message" in found
     for word in (ID, "leaving", "open-or-on", "holiday"):
         assert word not in found
 

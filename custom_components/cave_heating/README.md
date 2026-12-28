@@ -1580,7 +1580,22 @@ guard, the airing reminder and the sensor correction are built this way.
 
    A stored part is restored once, when it first exists, through the rule for stored state that
    cannot be read ([concept section 11](../../docs/concept.md)).
-2. Add it to `HeatingRuntime._features` in `runtime.py`. The order of the list is the order in
+
+   In the same class it declares what else it needs:
+   - `entities`: the home's entities it brings. A `DeclaredSwitch` is all a switch needs, beside
+     `is_on`, `attributes` and `turn`, which may refuse with an error for the person. When the file
+     no longer asks for an entity, it is removed; a feature without a block of its own says in
+     `wanted` when that is;
+   - `shows`: the keys of its part whose values the diagnostics download has. Every other key is
+     there with `**REDACTED**`, so ask of each whether it tells when somebody is home; `None`
+     leaves the whole part out. A class that does not say it fails `test_declared.py`. For keys
+     deeper inside, or entries other than its part, it overrides `download` and `reports`;
+   - `words`: the key in `texts.py` of its words in the repair notice about what keeps failing.
+
+   It sends with `HeatingRuntime.send`, which writes the state file first and gives each recipient
+   one message, and takes a message back with `HeatingRuntime.clear`.
+2. Add its class to the list in `HeatingRuntime.__init__` (`runtime.py`), which makes it with its
+   part of the state file. The order of the list is the order in
    which the features are configured and stepped. One that reads what another says in the same
    evaluation names that one in `after`, with the reason; `tests/cave_heating/test_features.py`
    fails when the list does not respect it.
@@ -1618,9 +1633,11 @@ log does.
 A feature that reads sensors of its own gives them in `sensors()`: the controller evaluates when
 one changes and judges each by its device's reports as a room sensor is (concept section 5.4),
 and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
-reminder, work package 71, the first feature added this way; its entity, the switch, is added
-through the home's entities in `switch.py` and `runtime.wanted_home_extras`). What is not behind
-the interface: the entities a feature adds, what a room's decision asks of the holiday mode and
+reminder, work package 71, the first feature added this way). Work package 118 moves what the
+features need beside their hooks into their classes, one after the other: what one does not declare
+yet stands in `switch.py`, in `HOME_EXTRA_DOMAINS` and `wanted_home_extras` of `runtime.py`, in the
+lists of `diagnostics.py` and in `WORDS` of `failing.py`. What is not behind the interface: the
+entities of the rooms, what a room's decision asks of the holiday mode and
 the mould guard, and the report of a stale outdoor sensor.
 
 ## Diagnostics

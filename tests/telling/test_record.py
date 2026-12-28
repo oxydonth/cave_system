@@ -365,7 +365,7 @@ async def test_heating(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> N
             if how == "dismiss":
                 runtime.dismiss(key)
             else:
-                runtime.clear_hint(key, recipients)
+                runtime.clear(key, recipients)
 
         return Kind(name, send, takes_recipients)
 

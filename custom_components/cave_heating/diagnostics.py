@@ -53,7 +53,7 @@ versions.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import REDACTED
@@ -245,9 +245,16 @@ def _thermostat(data: Any) -> Any:
     return shown
 
 
-def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
-    """The controller's state (``HeatingRuntime.diagnostics``) as the download shows it."""
+def redacted(
+    data: Mapping[str, Any], own: Mapping[str, Callable[[Any], Any]] | None = None
+) -> dict[str, Any]:
+    """The controller's state (``HeatingRuntime.diagnostics``) as the download shows it.
+    ``TO_REDACT`` goes over all of it first. ``own`` are the entries of the features that say
+    themselves what is seen of them, each with the function that does; the lists above are for
+    the others."""
     result: dict[str, Any] = _redact(data, TO_REDACT)
+    for name, shown in (own or {}).items():
+        result[name] = shown(result[name])
     if "home" in result:
         result["home"] = _only(result["home"], HOME_REDACT)
     if isinstance(result.get("holiday"), Mapping):
@@ -291,4 +298,4 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: CaveHeatingConfigEntry
 ) -> dict[str, Any]:
     """Return the controller's state, without who is at home."""
-    return redacted(entry.runtime_data.diagnostics())
+    return redacted(*entry.runtime_data.download())

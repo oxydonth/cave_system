@@ -1,4 +1,6 @@
-"""The home's switches, each only while ``heating.yaml`` configures it: ``switch.cave_preheat``
+"""The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
+its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
+others have a class here: ``switch.cave_preheat``
 (concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
 holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
 ``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
@@ -9,9 +11,11 @@ holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept se
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -19,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .const import AIRING_REMINDER, DRY_AIR, LEAVING_NOTE, ON_OUR_WAY, SUMMER_HINTS
 from .days_off import AHEAD
 from .entity import HomeEntity
+from .features import DeclaredEntity, DeclaredSwitch, Feature
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
 if TYPE_CHECKING:
@@ -34,6 +39,13 @@ async def async_setup_entry(
 ) -> None:
     """Add the switches the file asks for, also after a reload."""
     runtime = entry.runtime_data
+
+    def add_declared(found: Sequence[tuple[Feature[Any] | None, DeclaredEntity]]) -> None:
+        async_add_entities(
+            made(declared)(runtime, feature)
+            for feature, declared in found
+            if feature is not None and isinstance(declared, DeclaredSwitch)
+        )
 
     def add_home(keys: set[str]) -> None:
         entities: list[SwitchEntity] = []
@@ -71,6 +83,55 @@ async def async_setup_entry(
 
     add_home(runtime.wanted_home_extras())
     runtime.register_home_adder(add_home)
+    runtime.register_declared_adder(Platform.SWITCH, add_declared)
+
+
+class FeatureSwitch(HomeEntity, SwitchEntity):
+    """A switch that a feature declares (``features.py``). It asks the feature for all it shows
+    and hands it each press. The state is kept in the controller's state file, not restored by
+    Home Assistant."""
+
+    declared: DeclaredSwitch
+
+    def __init__(self, runtime: HeatingRuntime, feature: Feature[Any]) -> None:
+        """Set the entity ID ``switch.cave_<key>``."""
+        super().__init__(runtime, self.declared.platform, self.declared.key)
+        self.feature = feature
+
+    @property
+    def available(self) -> bool:
+        """Always, or as long as the feature exists, as it declares."""
+        return self.feature.instance is not None or not self.declared.gone_with_feature
+
+    @property
+    def is_on(self) -> bool:
+        """What the feature says."""
+        return self.feature.is_on(self.declared.key, dt_util.utcnow())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What the feature says."""
+        return dict(self.feature.attributes(self.declared.key, dt_util.utcnow()))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Hand it to the feature, which may refuse."""
+        self.runtime.turn(self.feature, self.declared.key, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Hand it to the feature, which may refuse."""
+        self.runtime.turn(self.feature, self.declared.key, False)
+
+
+def made(switch: DeclaredSwitch) -> type[FeatureSwitch]:
+    """The class of one declared switch. Each has its own, because Home Assistant collects
+    ``_unrecorded_attributes`` when a class is made: set on the object, they would be recorded."""
+
+    class Made(FeatureSwitch):
+        declared = switch
+        _attr_translation_key = switch.key
+        _unrecorded_attributes = switch.unrecorded
+
+    return Made
 
 
 class PreheatSwitch(HomeEntity, SwitchEntity):
