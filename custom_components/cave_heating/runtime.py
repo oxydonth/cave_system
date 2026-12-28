@@ -83,7 +83,6 @@ from .const import (
     ISSUE_FEATURE_FAILING,
     MOULD,
     ON_OUR_WAY,
-    RADIATOR_CHECK,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_KEY,
@@ -177,7 +176,6 @@ from .on_our_way import OnOurWay
 from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
-from .radiator_check import NOHEAT_KEY
 from .radiator_check import View as RadiatorView
 from .room_features import PREHEAT_CHECKPOINT as PREHEAT_CHECKPOINT
 from .room_features import CorrectionFeature, PreheatFeature, correction_hold
@@ -571,7 +569,7 @@ class HeatingRuntime:
         self._airing = AiringFeature(self, stored.get(AiringFeature.key))
         self._hints = SummerHintsFeature(self, stored.get(SummerHintsFeature.key))
         self._book = BookFeature(self, self._insights, book)
-        self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
+        self._radiator = RadiatorFeature(self, self._book, stored.get(RadiatorFeature.key))
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         # Their order is the order of every hook. A feature that needs another one's word first
@@ -1192,12 +1190,6 @@ class HeatingRuntime:
         """``button.cave_<room>_radiator_reset``."""
         self._radiator.reset(room_id)
         self._evaluate()
-
-    def send_radiator(self, message: Message, recipients: Sequence[str]) -> None:
-        """A message of the radiator check, to each of ``recipients`` or as every other goes."""
-        # Found over weeks, it can wait; that the home gets cold, or warm again, not. There is no
-        # day of it in the state file to write first.
-        self.send(message, recipients, stored=False, later=message.key != NOHEAT_KEY)
 
     def wanted_mould_sensors(self) -> set[str]:
         """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""

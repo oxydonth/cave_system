@@ -174,7 +174,7 @@ async def test_no_heat_and_its_end_come_at_once_the_building_can_wait(
     await started(hass, home, heating({}))
     runtime = home.runtime()
     for key in (NOHEAT_KEY, BUILDING_KEY):
-        runtime.send_radiator(Message(key, say("radiator_title"), say("radiator_building")), ())
+        runtime._radiator._tell(Message(key, say("radiator_title"), say("radiator_building")), ())
     await home.settle()
     later = {call["notification_id"]: call.get("later") for call in calls}
     assert later == {f"cave_heating_{NOHEAT_KEY}": None, f"cave_heating_{BUILDING_KEY}": True}

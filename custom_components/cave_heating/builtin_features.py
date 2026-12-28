@@ -42,7 +42,6 @@ from .const import (
     ISSUE_BOOK_WAITS,
     MOULD,
     ON_OUR_WAY,
-    RADIATOR_CHECK,
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
@@ -89,7 +88,7 @@ from .open_windows import sources as window_sources
 from .pollen_line import AIRING as AIRING_LINE
 from .pollen_line import EVENING as EVENING_LINE
 from .pollen_line import pollen_line
-from .radiator_check import RadiatorCheck, RadiatorConfig, Reading, View
+from .radiator_check import NOHEAT_KEY, RadiatorCheck, RadiatorConfig, Reading, View
 from .stored import read_part
 from .summer import DayClock
 from .summer_hints import (
@@ -2122,7 +2121,10 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
     store, the rest in the state file. It only tells (Q12): it reads and never sends a command."""
 
     name = "the radiator check"
-    key = RADIATOR_CHECK
+    key = "radiator_check"
+    # As the days of the book: when somebody was home can be read from them (section 5.8, Y7).
+    shows = None
+    words = "failing_radiator_check"
     host: HeatingRuntime
 
     def __init__(
@@ -2177,7 +2179,9 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         if message.message is None:
             self.host.clear(message.key, recipients)
         else:
-            self.host.send_radiator(message, recipients)
+            # Found over weeks, it can wait; that the home gets cold, or warm again, not. There is
+            # no day of it in the state file to write first.
+            self.host.send(message, recipients, stored=False, later=message.key != NOHEAT_KEY)
 
     def quiet(self, room_id: str) -> bool:
         """Whether the pre-heat's "doubtful" for the room waits (Q9)."""
