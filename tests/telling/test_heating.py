@@ -17,6 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.summer import Notification
@@ -24,6 +25,7 @@ from custom_components.cave_heating.texts import say
 from custom_components.cave_heating.window_reminder import Message
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 from tests.telling.test_telling import ONE, TWO, hanging_package, running
+from tests.telling.test_waiting import spin
 
 NOTE: Final = Message("secret", say("window_title"), say("clock_step"), markdown="In the UI.")
 NEXT: Final = Notification("next", say("window_title"), say("clock_step"))
@@ -205,3 +207,46 @@ async def test_a_message_whose_run_is_stopped_is_in_the_ui(
 
     assert rig.in_the_ui() == SHOWN
     assert copies == []
+
+
+async def test_a_call_that_takes_long_is_never_given_up(
+    rig: Rig, freezer: FrozenDateTimeFactory
+) -> None:
+    """The heating has no time limit: a call that is given up would lose a copy that is only
+    late. Nothing waits behind it, and the note is not shown a second time in the meantime."""
+    runtime = await rig.start("missing")
+    await rig.hass.services.async_call(
+        "persistent_notification",
+        "create",
+        {"notification_id": "cave_heating_next", "message": "Over."},
+        blocking=True,
+    )
+    go_on = asyncio.Event()
+    begun: list[str] = []
+    done: list[str] = []
+
+    async def slow(call: ServiceCall) -> None:
+        begun.append(call.service)
+        await go_on.wait()
+        done.append(call.service)
+
+    for name in SCRIPTS:
+        rig.hass.services.async_register("script", name, slow)
+
+    runtime.send(NOTE, (ONE,))
+    runtime.clear(NEXT.key, (ONE,))
+    try:
+        for _ in range(3):
+            await spin()
+            freezer.tick(timedelta(minutes=5))
+            async_fire_time_changed(rig.hass)
+        await spin()
+        assert sorted(begun) == sorted(SCRIPTS)
+        assert done == []
+        assert rig.in_the_ui() == {"cave_heating_next": "Over."}
+    finally:
+        go_on.set()
+    await rig.home.settle()
+
+    assert sorted(done) == sorted(SCRIPTS)
+    assert "cave_heating_secret" not in rig.in_the_ui()
