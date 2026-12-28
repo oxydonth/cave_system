@@ -10,10 +10,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
 import yaml
 
+from . import strict_yaml
 from .pollen import KINDS as POLLEN_KINDS
 from .pollen import REGIONS, WITH_PARTS
 
@@ -57,33 +58,13 @@ class DwdConfig:
     pollen: PollenConfig | None = None
 
 
-class _StrictLoader(yaml.SafeLoader):
-    """Refuses a key written twice instead of keeping the last one."""
-
-
-def _mapping(loader: _StrictLoader, node: yaml.MappingNode) -> dict[Any, Any]:
-    seen: set[object] = set()
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
-        if isinstance(key, str) and key in seen:
-            raise yaml.MarkedYAMLError(
-                problem="a field is written twice", problem_mark=key_node.start_mark
-            )
-        seen.add(key if isinstance(key, str) else id(key_node))
-    loader.flatten_mapping(node)
-    return loader.construct_mapping(node)
-
-
-_StrictLoader.add_constructor("tag:yaml.org,2002:map", _mapping)
-
-
 def load_text(text: str) -> DwdConfig:
     """Read and validate the text of a dwd.yaml. Raises ConfigError listing every problem.
 
     A YAML error names its line and column only: its words may quote the file.
     """
     try:
-        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506  (a SafeLoader subclass)
+        data = strict_yaml.load(text)
     except yaml.MarkedYAMLError as err:
         mark = err.problem_mark
         where = "" if mark is None else f" (line {mark.line + 1}, column {mark.column + 1})"

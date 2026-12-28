@@ -11,10 +11,12 @@ import re
 from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 from urllib.parse import urlsplit
 
 import yaml
+
+from . import strict_yaml
 
 CURRENT_VERSION: Final = 1
 DEFAULT_TIME: Final = time(17, 0)
@@ -78,33 +80,13 @@ class BinsConfig:
     form: Form | None = None
 
 
-class _StrictLoader(yaml.SafeLoader):
-    """Refuses a key written twice instead of keeping the last one."""
-
-
-def _mapping(loader: _StrictLoader, node: yaml.MappingNode) -> dict[Any, Any]:
-    seen: set[object] = set()
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
-        if isinstance(key, str) and key in seen:
-            raise yaml.MarkedYAMLError(
-                problem="a field is written twice", problem_mark=key_node.start_mark
-            )
-        seen.add(key if isinstance(key, str) else id(key_node))
-    loader.flatten_mapping(node)
-    return loader.construct_mapping(node)
-
-
-_StrictLoader.add_constructor("tag:yaml.org,2002:map", _mapping)
-
-
 def load_text(text: str) -> BinsConfig:
     """Validate the text of a bins.yaml. Raises ConfigError listing every problem.
 
     A YAML error names its line and column only: its words may quote the file.
     """
     try:
-        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506  (a SafeLoader subclass)
+        data = strict_yaml.load(text)
     except yaml.MarkedYAMLError as err:
         mark = err.problem_mark
         where = "" if mark is None else f" (line {mark.line + 1}, column {mark.column + 1})"
@@ -292,9 +274,7 @@ def parse(data: object) -> BinsConfig:
         if found_time is not None:
             at = time(int(found_time[1]), int(found_time[2]))
         if found_time is None or not EARLIEST_TIME <= at <= LATEST_TIME:
-            errors.append(
-                'field "time": must be a time in quotes from "12:00" to "21:00", such as "17:00"'
-            )
+            errors.append('field "time": must be a time from "12:00" to "21:00", such as "17:00"')
     form = _form(data["form"], errors) if "form" in data else None
     if errors:
         raise ConfigError(errors)
