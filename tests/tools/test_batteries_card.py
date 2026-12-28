@@ -1,11 +1,10 @@
 """The battery forecast's card on the maintenance view (concept section 6.1).
 
-The golden file in ``tests/tools/golden_batteries/``: rewrite it after a deliberate change with
-``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_batteries_card.py`` and review the diff. The
+Golden files in ``tests/tools/golden_batteries/``, compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten). The
 template is rendered by Home Assistant's own engine. Invented names.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -26,14 +25,6 @@ from tools.render_dashboard import (
 
 HOME = Path(__file__).parent / "golden_batteries"
 HEATING, FILE = HOME / "heating.yaml", HOME / "batteries.yaml"
-
-
-def test_output_matches_the_golden_file() -> None:
-    actual = render_file(HEATING, batteries=FILE)
-    golden = HOME / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_only_the_maintenance_view_gets_a_card() -> None:

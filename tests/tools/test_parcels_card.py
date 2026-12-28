@@ -1,14 +1,11 @@
 """The parcels' cards on the generated dashboards (concept sections 6 and 19.4).
 
-Golden files in ``tests/tools/golden_parcels/``, beside the others as the airing reminder's are:
-the other features' tests read every home of ``golden`` as one without their blocks. Rewrite them
-after a deliberate change with ``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_parcels_card.py``
-and review the diff. The templates are rendered by Home Assistant's own engine.
+Golden files in ``tests/tools/golden_parcels/``, compared by ``test_golden.py``
+(``golden_files.py`` says how to rewrite them). The templates are
+rendered by Home Assistant's own engine.
 """
 
-import os
 from datetime import timedelta
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -45,22 +42,6 @@ def build() -> dict[str, Any]:
 def view(dashboard: dict[str, Any], path: str) -> list[dict[str, Any]]:
     (found,) = (item for item in dashboard["views"] if item["path"] == path)
     return [card for section in found["sections"] for card in section["cards"]]
-
-
-@pytest.mark.parametrize(
-    ("name", "render"),
-    [
-        ("dashboard.yaml", render_file),
-        ("wall.yaml", render_wall_file),
-        ("neon.yaml", partial(render_wall_file, look=NEON)),
-    ],
-)
-def test_output_matches_the_golden_file(name: str, render: Any) -> None:
-    actual = render(HEATING, parcels=PARCELS_FILE)
-    golden = HOME / name
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_the_cards_of_a_home_with_parcels() -> None:

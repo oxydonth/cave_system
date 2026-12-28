@@ -1,0 +1,40 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section'
+  without: []
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        **Shopping list**
+
+        {% set n = states('todo.shopping_list') | int(-1) -%}
+        {%- if n > 0 %}{{ cave_number(n) }} to buy
+        {%- elif n == 0 %}Nothing to buy
+        {%- else %}List not reachable. Look under Settings, Devices & services.
+        {%- endif %}
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/shopping
+- after: 'maintenance: card entities sensor.cave_office_link_losses'
+  without: []
+  with:
+  - view:
+      title: Shopping list
+      path: shopping
+      icon: mdi:cart
+      subview: true
+      type: sections
+      sections: []
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: todo-list
+      entity: todo.shopping_list
+      grid_options:
+        columns: full

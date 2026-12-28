@@ -3,7 +3,7 @@
 Each is a read-only line of the start view after the heated rooms: its temperature sensor named by
 the room and its humidity sensor beside it. It has no page of its own, no problem sensor in the
 banner and nothing that heats; with the mould guard its risk is in the guard's section. The golden
-home ``watched`` is compared byte for byte by ``test_render_dashboard.py``; every other golden home
+home ``watched`` is compared byte for byte by ``test_golden.py``; every other golden home
 is without the key and renders as before there. These tests do not use Home Assistant.
 """
 

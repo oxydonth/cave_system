@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import home_cards, room_sections
 from tools.render_dashboard import (
     PREHEAT_SWITCH,
@@ -62,7 +63,7 @@ def test_a_home_without_preheat_gets_the_dashboard_it_got_before(home: str, tmp_
     """Byte for byte the reviewed golden file, also with the key present but empty (null)."""
     data = _data(home)
     assert "preheat" not in data
-    golden = (GOLDEN / home / "dashboard.yaml").read_text(encoding="utf-8")
+    golden = golden_dashboard(home)
     source = tmp_path / "heating.yaml"
     source.write_text(yaml.safe_dump({**data, "preheat": None}), encoding="utf-8")
     costs = GOLDEN / home / "costs.yaml"

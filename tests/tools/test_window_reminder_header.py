@@ -2,7 +2,7 @@
 
 ``switch.cave_window_reminder`` is generated only while ``window_reminder`` is in ``heating.yaml``
 (a mapping, also an empty one), after the home's tiles and the weather's.
-Every golden home is without it and renders as before; ``test_render_dashboard.py`` compares all
+Every golden home is without it and renders as before; ``test_golden.py`` compares all
 of them. These tests do not use Home Assistant.
 """
 
@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
     OUTDOOR_TEMPERATURE,
@@ -54,7 +55,7 @@ def test_no_golden_home_has_the_switch_and_each_renders_as_before(home: str) -> 
     data = _data(home)
     assert "window_reminder" not in data
     costs = GOLDEN / home / "costs.yaml"
-    golden = (GOLDEN / home / "dashboard.yaml").read_text(encoding="utf-8")
+    golden = golden_dashboard(home)
     rendered = render_file(GOLDEN / home / "heating.yaml", costs if costs.is_file() else None)
     assert rendered == golden
     assert WINDOW_REMINDER not in golden

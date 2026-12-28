@@ -2,18 +2,14 @@
 words on the dashboard (concept sections 18.3, rules B4, B5 and B7, and 18.4).
 
 The golden home ``golden/remote`` holds the input (``heating.yaml``, ``lamps.yaml``) and the
-expected output: the dashboard (``dashboard.yaml``, checked with the other golden homes in
-``test_render_dashboard.py``) and the automations (``automations.yaml``, here). After changing
-the generator on purpose, rewrite them and review the diff in Git::
-
-    UPDATE_GOLDEN=1 uv run pytest tests/tools/test_remote.py tests/tools/test_render_dashboard.py
+expected output (the dashboard and ``automations.yaml``), compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten).
 
 What the automations do in Home Assistant, with its real BTHome integration and the simulated
 remote, is shown in ``tests/devices/test_remote_rules.py``. These tests do not use Home Assistant.
 """
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -291,17 +287,6 @@ def test_the_validator_refuses_a_mapping_with_exit_status_1(tmp_path: Path) -> N
 
 
 # ------------------------------------------------------------------------------ the automations
-def test_the_automations_are_the_reviewed_ones() -> None:
-    """The golden home: B3's two automations, then one per mapping, byte for byte."""
-    [(name, actual)] = automation_files(HOME / "heating.yaml", HOME / "lamps.yaml").items()
-    golden = HOME / "automations.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-
-    assert name == "lamps.yaml"
-    assert actual == golden.read_text(encoding="utf-8")
-
-
 def built(data: dict[str, Any]) -> list[dict[str, Any]]:
     return lamps.remote_automations(parsed(data))
 
