@@ -121,3 +121,8 @@ def test_contacts_are_closed_and_the_rest_may_be_open() -> None:
         {"id": "c", "name": "C\n  d", "source": "detection"},
     ]
     assert windows_of("3", rooms) == (["A"], ["B", "C d"])
+
+
+def test_a_long_room_name_ends_in_a_sign_that_says_so() -> None:
+    rooms = [{"name": "r" * 60, "source": "contact"}, {"name": "r" * 61, "source": "guess"}]
+    assert windows_of("2", rooms) == (["r" * 60], ["r" * 59 + "\N{HORIZONTAL ELLIPSIS}"])

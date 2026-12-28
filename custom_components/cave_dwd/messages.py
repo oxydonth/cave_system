@@ -12,7 +12,7 @@ from typing import Final
 
 from .events import WINDOW_KINDS, Message
 from .language import Joined, Said
-from .shown import one_line
+from .shown import cut, one_line
 from .texts import say
 
 MAX_NAME: Final = 60
@@ -31,7 +31,7 @@ def windows_of(state: str | None, rooms: object) -> Windows:
     for room in rooms:
         if not isinstance(room, dict):
             return None
-        name = one_line(str(room.get("name") or room.get("id") or ""))[:MAX_NAME]
+        name = cut(one_line(str(room.get("name") or room.get("id") or "")), MAX_NAME)
         (close if room.get("source") == "contact" else maybe).append(name)
     return close, maybe
 
