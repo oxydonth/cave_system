@@ -130,7 +130,7 @@ make check   # lint, type check and tests: everything that can run locally
 | `make lint` | Ruff (lint and format check), yamllint, ShellCheck, actionlint, zizmor |
 | `make format` | Apply Ruff fixes and formatting |
 | `make typecheck` | mypy `--strict` on `custom_components`, `sim`, `tools` and `security`; `ops` and `cave` against Python 3.11 |
-| `make test` | pytest with coverage: the unit tests, the device tests, and the check that the documentation matches the repository (below) |
+| `make test` | pytest with coverage: the unit tests, the device tests, and the check that the documentation matches the repository (below); after the whole suite, the [floors of the coverage](docs/work-packages.md#shared-files) |
 | `make test-py311` | The tests of the `cave` command (`tests/ops`) on Python 3.11, without Home Assistant |
 | `make versions` | Home Assistant's version in `uv.lock`, `compose.yaml` and `ci.yml`, and its client libraries, agree |
 | `make check` | `lint`, `typecheck`, `test`, `test-py311` and `versions`: everything that can run locally |
