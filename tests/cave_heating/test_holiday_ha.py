@@ -41,7 +41,6 @@ from custom_components.cave_heating import runtime as runtime_module
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.holiday import Holiday
-from custom_components.cave_heating.runtime import HOLIDAY_ENTITIES
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 from tools.render_dashboard import DASHBOARD_URL, ROOMS_PATH
 
@@ -59,6 +58,11 @@ CALENDAR = "calendar.holidays"
 SWITCH, WARMUP = "switch.cave_holiday", "switch.cave_holiday_warmup"
 FROM, TO = "datetime.cave_holiday_start", "datetime.cave_holiday_end"
 SENSOR, BUTTON = "sensor.cave_holiday", "button.cave_end_holiday"
+HOLIDAY_ENTITIES = (
+    *(("switch", "holiday"), ("switch", "holiday_warmup"), ("sensor", "holiday")),
+    *(("datetime", "holiday_start"), ("datetime", "holiday_end"), ("button", "end_holiday")),
+    *(("number", "holiday_temperature"), ("number", "holiday_warmup_lead")),
+)
 TOLD = "The warm-up has begun."
 BEGUN = (
     "Somebody is home, but the rooms are being kept cooler. If you do not want that, "

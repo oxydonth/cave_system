@@ -5,18 +5,20 @@ configured."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
-from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.const import Platform, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import MOULD_PROTECTION_TEMPERATURE
 from .entity import HomeEntity, RoomEntity
+from .features import DeclaredEntity, Feature
 from .holiday import WARMUP_LEAD_MOST
 from .limits import DEFAULT_LIMITS, Limits
 from .logic import Preset
-from .runtime import HOLIDAY, MOULD_PROTECTION_TEMPERATURE
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
@@ -40,18 +42,13 @@ async def async_setup_entry(
             for preset in (Preset.COMFORT, Preset.ECO)
         )
 
-    def add_home(keys: set[str]) -> None:
-        if HOLIDAY in keys:
-            async_add_entities([HolidayTemperature(runtime), HolidayWarmupLead(runtime)])
-        if MOULD_PROTECTION_TEMPERATURE in keys:
-            runtime.home_extras.add(MOULD_PROTECTION_TEMPERATURE)
-            async_add_entities([MouldProtectionTemperature(runtime)])
+    def add_declared(_feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        async_add_entities([DECLARED_NUMBERS[declared.key](runtime)])
 
     async_add_entities([AwayTemperature(runtime)])
     add(list(runtime.rooms.values()))
-    add_home(runtime.wanted_home_extras())
     runtime.register_room_adder(add)
-    runtime.register_home_adder(add_home)
+    runtime.register_declared_adder(Platform.NUMBER, add_declared)
 
 
 class _Temperature(NumberEntity):
@@ -226,3 +223,11 @@ class MouldProtectionTemperature(HomeEntity, _Temperature):
     async def async_set_native_value(self, value: float) -> None:
         """Set in the UI; kept in the state file."""
         self.runtime.set_mould_protection_temperature(value)
+
+
+#: The home's numbers that a feature declares (``features.py``), by their key.
+DECLARED_NUMBERS: Final[dict[str, Callable[[HeatingRuntime], NumberEntity]]] = {
+    "holiday_temperature": HolidayTemperature,
+    "holiday_warmup_lead": HolidayWarmupLead,
+    MOULD_PROTECTION_TEMPERATURE: MouldProtectionTemperature,
+}

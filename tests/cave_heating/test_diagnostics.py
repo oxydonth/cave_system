@@ -15,8 +15,15 @@ from typing import Any, cast
 import pytest
 
 from custom_components.cave_heating import diagnostics
-from custom_components.cave_heating.builtin_features import ReminderFeature
+from custom_components.cave_heating.builtin_features import (
+    HolidayFeature,
+    MouldFeature,
+    ReminderFeature,
+)
+from custom_components.cave_heating.days_off import DaysOffConfig
+from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.preheat import Result
+from custom_components.cave_heating.room_features import PreheatFeature
 from custom_components.cave_heating.schema import HeatingConfig
 
 REDACTED = "**REDACTED**"
@@ -26,12 +33,21 @@ NO_HEAT_DAYS = dict.fromkeys(("last_shown", "late_shown", "probe_due", "probed_o
 
 
 def redacted(data: dict[str, Any]) -> dict[str, Any]:
-    """``data`` as the download shows it: the window reminder says itself what is seen of it."""
-    reminder: Any = ReminderFeature(cast(Any, None))
+    """``data`` as the download shows it: some features say themselves what is seen of them."""
+    config = HeatingConfig(days_off=DaysOffConfig() if "days_off" in data else None)
+    features: list[Feature[Any]] = [
+        kind(cast(Any, None))
+        for kind in (
+            ReminderFeature,
+            PreheatFeature,
+            MouldFeature,
+            HolidayFeature,
+        )
+    ]
     own = {
-        name: partial(reminder.download, name, config=HeatingConfig())
-        for name in ("window_reminder",)
-        if name in data
+        str(feature.key): partial(feature.download, str(feature.key), config=config)
+        for feature in features
+        if feature.key in data
     }
     return diagnostics.redacted(data, own)
 
@@ -98,6 +114,21 @@ def state() -> dict[str, Any]:
             "home_next_basis": None,
             "home_probed_on": None,
         },
+        "mould": {
+            "switch": True,
+            "temperature": 16.0,
+            "rooms": {
+                LIVING: {
+                    "level": "high",
+                    "known_at": "2030-01-08T07:00:00+00:00",
+                    "high_since": None,
+                    "alerted": True,
+                    "text": "Air the room.",
+                    "title": None,
+                    "needs_protection": False,
+                }
+            },
+        },
         "window_reminder": {
             "switch": True,
             "away_noted": None,
@@ -108,6 +139,8 @@ def state() -> dict[str, Any]:
         "holiday": {
             "temperature": 8.0,
             "warmup": True,
+            "warmup_lead": 7200.0,
+            "unread_since": "2030-01-06T07:00:00+00:00",
             "armed": False,
             "start": None,
             "end": None,
@@ -350,6 +383,53 @@ def test_a_discarded_warm_ups_cause_is_left_out(path: tuple[str | int, ...]) -> 
     assert get(redacted(put(state(), (*path, "result"), "window")), (*path, "result")) == REDACTED
     for result in (*sorted(SHOWN_RESULTS), None):
         assert get(redacted(put(state(), (*path, "result"), result)), (*path, "result")) == result
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("holiday",),
+        ("mould",),
+        ("mould", "rooms", LIVING),
+        ("preheat",),
+        ("preheat", "rooms", LIVING),
+        *[("preheat", "rooms", LIVING, key) for key in ("run", "own", "other")],
+        *WARMUPS,
+    ],
+    ids=lambda path: ".".join(map(str, path)),
+)
+def test_what_nobody_has_named_is_left_out_of_the_parts_of_the_rooms(
+    path: tuple[str | int, ...],
+) -> None:
+    """A new key inside a shown part is not seen until its feature names it, and what is no such
+    part is not seen at all."""
+    shown = redacted(put(state(), (*path, "new"), "2030-01-08"))
+    assert get(shown, (*path, "new")) == REDACTED
+    assert get(redacted(put(state(), path, "2030-01-08")), path) == REDACTED
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("mould", "rooms"),
+        ("preheat", "rooms"),
+        *[("preheat", "rooms", LIVING, key) for key in ("warmups", "samples")],
+    ],
+    ids=lambda path: ".".join(map(str, path)),
+)
+def test_a_part_with_the_rooms_or_the_warm_ups_that_is_none_is_left_out(
+    path: tuple[str | int, ...],
+) -> None:
+    assert get(redacted(put(state(), path, "2030-01-08")), path) == REDACTED
+    assert get(redacted(put(state(), path, None)), path) is None
+
+
+@pytest.mark.parametrize("key", [path[1] for path in LEFT_OUT if path[0] == "holiday"])
+def test_a_date_or_a_name_of_the_holiday_is_left_out_inside_a_shown_part_too(key: str) -> None:
+    """At any depth, so that a part that is shown one day does not bring one with it."""
+    inside = {"kept": 1, "days": [{key: "2030-01-08", "kept": 2}]}
+    shown = redacted(put(state(), ("holiday", "temperature"), inside))["holiday"]["temperature"]
+    assert shown == {"kept": 1, "days": [{key: REDACTED, "kept": 2}]}
 
 
 def test_a_left_out_key_is_replaced_inside_lists_as_well() -> None:

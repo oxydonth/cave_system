@@ -65,8 +65,8 @@ async def test_only_the_arrival_lights_the_lamp_and_starts_the_music(
                 datetime=moment.isoformat(),
             )
         # The stand records every switch of the home, so the holiday's own is set directly.
-        entry = hass.config_entries.async_entries("cave_heating")[0]
-        entry.runtime_data.set_holiday_switch(True)
+        runtime = hass.config_entries.async_entries("cave_heating")[0].runtime_data
+        runtime.turn(runtime._holiday, "holiday", True)
         await settle()
     await passes(hass, freezer, timedelta(hours=1))
     home.set(HALL, "off")
@@ -79,7 +79,8 @@ async def test_only_the_arrival_lights_the_lamp_and_starts_the_music(
         DETECTION: "on",
     }
 
-    hass.config_entries.async_entries("cave_heating")[0].runtime_data.set_on_our_way(True)
+    runtime = hass.config_entries.async_entries("cave_heating")[0].runtime_data
+    runtime.turn(runtime._on_our_way, "on_our_way", True)
     await settle()
     room = hass.states.get(ROOM)
     assert room is not None

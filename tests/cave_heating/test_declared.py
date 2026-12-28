@@ -27,7 +27,9 @@ from custom_components.cave_heating.builtin_features import (
     ReminderFeature,
     SummerHintsFeature,
 )
+from custom_components.cave_heating.button import DECLARED_BUTTONS
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
+from custom_components.cave_heating.datetime import DECLARED_DATES
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.failing import FAILING_TOLD
 from custom_components.cave_heating.features import (
@@ -37,6 +39,7 @@ from custom_components.cave_heating.features import (
     Feature,
     OptionalFeature,
 )
+from custom_components.cave_heating.number import DECLARED_NUMBERS
 from custom_components.cave_heating.runtime import (
     HOME_ENTITIES,
     HOME_EXTRA_DOMAINS,
@@ -63,12 +66,7 @@ NOT_YET: Final = {
     "the outdoor temperature",
     "the summer mode",
     "the presence",
-    "the warm-up on request",
-    "the days off",
-    "the pre-heat",
     "the insights",
-    "the holiday mode",
-    "the mould guard",
     "the book of days",
     "the sensor correction",
 }
@@ -507,6 +505,15 @@ async def test_a_declared_sensor_is_unavailable_when_it_is_no_longer_there(
         assert home.state("sensor.cave_open_windows").state == state
 
 
+#: What a platform makes a declared entity from, by its key.
+CLASSES: Final[dict[Platform, tuple[str, Mapping[str, Any]]]] = {
+    Platform.SENSOR: ("DECLARED_SENSORS", DECLARED_SENSORS),
+    Platform.NUMBER: ("DECLARED_NUMBERS", DECLARED_NUMBERS),
+    Platform.DATETIME: ("DECLARED_DATES", DECLARED_DATES),
+    Platform.BUTTON: ("DECLARED_BUTTONS", DECLARED_BUTTONS),
+}
+
+
 def controllers_own(runtime: HeatingRuntime) -> dict[str, Any]:
     """The entries of the download that the controller writes: what it has without a feature. One
     that is None is the place a feature's own entry has kept."""
@@ -544,8 +551,8 @@ def faults(runtime: HeatingRuntime, features: list[Feature[Any]]) -> list[str]:
             found.append(f"{name}: nothing says when {entity.key} is wanted")
         if entity.platform not in runtime._declared_adders:
             found.append(f"{name}: nothing adds {entity.key} to {entity.platform}")
-        if entity.platform is Platform.SENSOR and entity.key not in DECLARED_SENSORS:
-            found.append(f"{name}: {entity.key} has no class in DECLARED_SENSORS")
+        if (classes := CLASSES.get(entity.platform)) is not None and entity.key not in classes[1]:
+            found.append(f"{name}: {entity.key} has no class in {classes[0]}")
         if entity.platform is Platform.SWITCH and not isinstance(entity, DeclaredSwitch):
             found.append(f"{name}: {entity.key} is no DeclaredSwitch")
         if entity.key.startswith("home_"):
@@ -572,8 +579,10 @@ async def test_a_declaration_that_lacks_something_is_seen(
         entities = (
             DeclaredSwitch(key="home_probe"),
             DeclaredEntity(platform=Platform.SWITCH, key="preheat", wanted=lambda config: True),
+            DeclaredEntity(platform=Platform.SENSOR, key="open_windows", wanted=bool),
             DeclaredEntity(platform=Platform.SENSOR, key="probe", wanted=lambda config: True),
             DeclaredEntity(platform=Platform.NUMBER, key="probe", wanted=lambda config: True),
+            DeclaredEntity(platform=Platform.SELECT, key="probe", wanted=lambda config: True),
         )
 
     class Reports(Probe):
@@ -589,9 +598,10 @@ async def test_a_declaration_that_lacks_something_is_seen(
         "the probe: nothing says when home_probe is wanted",
         "the probe: home_ of home_probe is left out of its unique ID",
         "the probe: preheat is no DeclaredSwitch",
-        "the probe: switch.preheat is there twice",
+        "the probe: sensor.open_windows is there twice",
         "the probe: probe has no class in DECLARED_SENSORS",
-        "the probe: nothing adds probe to number",
+        "the probe: probe has no class in DECLARED_NUMBERS",
+        "the probe: nothing adds probe to select",
     ]
     of_the_controller = [
         f"the probe: {name} of the download is the controller's"
@@ -641,6 +651,28 @@ async def test_a_key_that_is_not_named_is_left_out_of_the_download(
 def test_what_the_download_has_of_an_entry(entry: Any, shown: Any) -> None:
     assert Declares(None, set()).download("probe", entry, HeatingConfig()) == shown
     assert LEFT_OUT == REDACTED
+
+
+async def test_the_parts_of_the_download_keep_their_order(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """They stand as before the features reported them, and those of a feature whose block the
+    file lacks are there without a value. The days off alone are not there without theirs."""
+    parts = [
+        *("loaded", "started", "version", "stored_state_unreadable", "failing", "home"),
+        *("occupied", "outdoor_temperature", "summer", "summer_day", "preheat"),
+        *("window_reminder", "holiday", "on_our_way", "mould", "airing_reminder"),
+        *("summer_hints", "leaving_note", "dry_air", "days_off", "limits", "timing", "rooms"),
+    ]
+    await thermostats(home)
+    entry = await home.start(every_feature() | {"days_off": {}})
+    assert list(await async_get_config_entry_diagnostics(hass, entry)) == parts
+    without = every_feature()
+    for block in ("preheat", "holiday", "mould", "window_reminder", "airing_reminder"):
+        without.pop(block, None)
+    await home.reload(without)
+    parts.remove("days_off")
+    assert list(await async_get_config_entry_diagnostics(hass, entry)) == parts
 
 
 class Says(Declares):

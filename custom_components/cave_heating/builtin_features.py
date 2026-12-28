@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import (
     CALLBACK_TYPE,
     Event,
@@ -41,19 +41,30 @@ from .const import (
     HOLIDAY,
     ISSUE_BOOK_WAITS,
     MOULD,
+    MOULD_PROTECTION,
+    MOULD_PROTECTION_TEMPERATURE,
     ON_OUR_WAY,
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
-from .features import DeclaredSwitch, Feature, OptionalFeature, named
+from .features import (
+    DeclaredEntity,
+    DeclaredSwitch,
+    Feature,
+    OptionalFeature,
+    named,
+    named_each,
+    refused,
+    without_anywhere,
+)
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestConfig, GuestMode
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
-from .holiday import Holiday, HolidayConfig, Span, calendar_spans
+from .holiday import Holiday, HolidayConfig, Refused, Span, calendar_spans
 from .home_features import _outdoor_celsius
 from .insights import (
     HEAT_CALL,
@@ -154,11 +165,23 @@ def _unit_on(state: State) -> bool:
     return state.state != "off" and state.attributes.get("reason") in _RESTING
 
 
+#: What the download has of each room of the mould guard: all that the state file keeps (M12).
+_MOULD_ROOM_SHOWN: Final = frozenset(
+    {"level", "known_at", "high_since", "alerted", "text", "title", "needs_protection"}
+)
+
+
 class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
     """The mould guard (concept section 5.12, M12), kept across a reload."""
 
     name = "the mould guard"
     key = MOULD
+    entities = (
+        DeclaredSwitch(key=MOULD_PROTECTION),
+        DeclaredEntity(platform=Platform.NUMBER, key=MOULD_PROTECTION_TEMPERATURE),
+    )
+    shows = frozenset({"switch", "temperature", "rooms"})
+    words = "failing_mould"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -167,6 +190,27 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
 
     def block(self, config: HeatingConfig) -> MouldConfig | None:
         return config.mould
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The protection may raise a room's target (row 4a, M9); the first time the switch
+        appears it is off, and the guard only shows and notifies."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: the ids of the rooms the guard covers (M1), which the notification
+        package's "High humidity" leaves out (M11)."""
+        return {"rooms": self.instance.covered() if self.instance is not None else []}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off ends every protection; each room returns to what rows 4b to 8 give it."""
+        if self.instance is not None:
+            self.instance.switch_on = on
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        shown = super().download(name, entry, config)
+        if isinstance(shown, dict) and "rooms" in shown:
+            shown["rooms"] = named_each(shown["rooms"], partial(named, keys=_MOULD_ROOM_SHOWN))
+        return shown
 
     def _rooms(self, config: HeatingConfig) -> tuple[dict[str, str], set[str], timedelta]:
         """The rooms that take part with their names, the watched ones among them, and how long
@@ -1144,6 +1188,18 @@ def _unheard() -> None:
     """What a registry event that failed gives: nothing."""
 
 
+_WARMUP: Final = "holiday_warmup"  # the switch beside that of the holiday itself
+#: What nobody gets to see of the holiday: whether one is set, its dates, those read from the
+#: calendar, which of these have begun, and when a warm-up for a return began; and which calendar
+#: is read, with the words it looks for in a title.
+_HOLIDAY_HIDDEN: Final = frozenset(
+    {
+        *("armed", "start", "end", "spans", "done", "told", "entered", "begun"),
+        *("calendar", "title"),
+    }
+)
+
+
 class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     """Holiday mode (concept section 5.11, H8), kept across a reload. It also reads the holiday
     calendar (H1), whose answer the controller evaluates at once."""
@@ -1152,6 +1208,18 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     # An arrival may end the holiday.
     after = ("the warm-up on request",)
     key = HOLIDAY
+    entities = (
+        DeclaredSwitch(key=HOLIDAY, gone_with_feature=True),
+        DeclaredSwitch(key=_WARMUP, gone_with_feature=True),
+        DeclaredEntity(platform=Platform.DATETIME, key="holiday_start"),
+        DeclaredEntity(platform=Platform.DATETIME, key="holiday_end"),
+        DeclaredEntity(platform=Platform.NUMBER, key="holiday_temperature"),
+        DeclaredEntity(platform=Platform.NUMBER, key="holiday_warmup_lead"),
+        DeclaredEntity(platform=Platform.BUTTON, key="end_holiday"),
+        DeclaredEntity(platform=Platform.SENSOR, key=HOLIDAY),
+    )
+    shows = frozenset({"temperature", "warmup", "warmup_lead", "unread_since"})
+    words = "failing_holiday"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1162,6 +1230,43 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
 
     def block(self, config: HeatingConfig) -> HolidayConfig | None:
         return config.holiday
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """``switch.cave_holiday``: the holiday set by the dates on the dashboard acts (H1). Off
+        the first time it appears; it turns itself off once its holiday is over.
+        ``switch.cave_holiday_warmup``: every holiday, from the dashboard or the calendar, ends
+        with the warm-up for the return (H3). On the first time it appears, and kept for every
+        holiday after it."""
+        holiday = self.instance
+        if holiday is None:
+            return False
+        return holiday.warmup if key == _WARMUP else holiday.armed
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off ends the dashboard's holiday, also one in effect; without the warm-up the holiday
+        temperature holds until the end."""
+
+        def change(holiday: Holiday) -> None:
+            if key == _WARMUP:
+                holiday.warmup = on
+            else:
+                holiday.arm(on, now)
+
+        self.changed(change)
+
+    def changed(self, change: Callable[[Holiday], None]) -> None:
+        """A change on the dashboard, by a switch, a date, a number or the button; one that the
+        holiday refuses raises with its message (H9)."""
+        if self.instance is None:
+            raise refused("holiday_not_configured")
+        try:
+            change(self.instance)
+        except Refused as err:
+            raise refused(err.key, **err.placeholders) from None
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        """Its dates and names are left out at any depth, whatever ``shows`` names."""
+        return super().download(name, without_anywhere(entry, _HOLIDAY_HIDDEN), config)
 
     def create(self, block: HolidayConfig, config: HeatingConfig, now: datetime) -> Holiday:
         holiday = Holiday(block, dt_util.get_default_time_zone())
@@ -1317,6 +1422,11 @@ class OnOurWayFeature(Feature[OnOurWay]):
     # The presence says who is home.
     after = ("the presence",)
     key = ON_OUR_WAY
+    entities = (DeclaredSwitch(key=ON_OUR_WAY, wanted=offers_on_our_way, gone_with_feature=True),)
+    # Nothing by its value: whether somebody is on the way says that nobody is home. ``TO_REDACT``
+    # leaves the entry out as a whole, also while nothing runs.
+    shows = frozenset()
+    words = "failing_on_our_way"
     host: HeatingRuntime
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
@@ -1331,6 +1441,33 @@ class OnOurWayFeature(Feature[OnOurWay]):
                     self.name, OnOurWay, lambda created: created.restore(stored, now)
                 )
             )
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The rooms are warmed for the arrival now."""
+        return self.instance is not None and self.instance.running(now)
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``until``: when it ends if nobody comes; none while it is off."""
+        run = self.instance.run if self.instance is not None and self.is_on(key, now) else None
+        return {"until": run.until.isoformat() if run is not None else None}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """On warms the rooms for whoever is coming home, off takes it back (Z1, Z7). Refused
+        where it would do nothing (Z2)."""
+        way, host = self.instance, self.host
+        if way is None:
+            return
+        if not on:
+            way.cancel()
+        elif not way.running(now):
+            if host.home_mode is HomeMode.OFF:
+                raise refused("on_our_way_heating_off")
+            if host.guest_on:
+                raise refused("refused_guest_mode")
+            holidays = self.holidays(now)
+            if not holidays and host.home_mode is not HomeMode.AWAY and host.presence_home(now):
+                raise refused("on_our_way_not_set_back")
+            way.press(now, self.last(), holidays)
 
     def store(self) -> Any:
         return self.kept if self.instance is None else self.instance.to_dict()
@@ -2328,12 +2465,7 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
         shown = super().download(name, entry, config)
         if isinstance(shown, dict) and "rooms" in shown:
-            rooms = shown["rooms"]
-            shown["rooms"] = (
-                {room_id: named(room, _DRY_ROOM_SHOWN) for room_id, room in rooms.items()}
-                if isinstance(rooms, Mapping)
-                else named(rooms, ())
-            )
+            shown["rooms"] = named_each(shown["rooms"], partial(named, keys=_DRY_ROOM_SHOWN))
         return shown
 
     @staticmethod

@@ -1,10 +1,5 @@
-"""The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
-its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
-others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10), the holiday's
-``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11),
-``switch.cave_mould_protection`` (concept section 5.12, M9), and ``switch.cave_day_off_today`` and
-``switch.cave_day_off_tomorrow`` (concept section 5.20). And ``switch.cave_on_our_way`` (concept
-section 5.21), while the home has ``presence``."""
+"""The home's switches, each only while ``heating.yaml`` configures it. A feature declares its
+switch (``features.py``, work package 118) and gets it from the one class ``FeatureSwitch``."""
 
 from __future__ import annotations
 
@@ -16,11 +11,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import ON_OUR_WAY
-from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
-from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -41,27 +33,6 @@ async def async_setup_entry(
             raise TypeError("a declared switch is a DeclaredSwitch of a feature")
         async_add_entities([made(declared)(runtime, feature)])
 
-    def add_home(keys: set[str]) -> None:
-        entities: list[SwitchEntity] = []
-        if PREHEAT in keys:
-            runtime.home_extras.add(PREHEAT)
-            entities.append(PreheatSwitch(runtime))
-        if ON_OUR_WAY in keys:
-            runtime.home_extras.add(ON_OUR_WAY)
-            entities.append(OnOurWaySwitch(runtime))
-        if HOLIDAY in keys:
-            entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
-        if MOULD_PROTECTION in keys:
-            runtime.home_extras.add(MOULD_PROTECTION)
-            entities.append(MouldProtectionSwitch(runtime))
-        for key in AHEAD:
-            if key in keys:
-                runtime.home_extras.add(key)
-                entities.append(DayOffSwitch(runtime, key))
-        async_add_entities(entities)
-
-    add_home(runtime.wanted_home_extras())
-    runtime.register_home_adder(add_home)
     runtime.register_declared_adder(Platform.SWITCH, add_declared)
 
 
@@ -111,201 +82,3 @@ def made(switch: DeclaredSwitch) -> type[FeatureSwitch]:
         _unrecorded_attributes = switch.unrecorded
 
     return Made
-
-
-class PreheatSwitch(HomeEntity, SwitchEntity):
-    """On: pre-heat may start early. Off: it learns and shows, and starts nothing early.
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is off
-    the first time the switch appears (the owner's decision 4).
-    """
-
-    _attr_translation_key = PREHEAT
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_preheat``."""
-        super().__init__(runtime, "switch", PREHEAT)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether pre-heat may start early."""
-        preheat = self.runtime.preheat
-        return preheat is not None and preheat.switch_on
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let pre-heat start early."""
-        self.runtime.set_preheat_switch(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """End every pre-heat that runs and start none early; the rooms go on learning."""
-        self.runtime.set_preheat_switch(False)
-
-
-class _HolidaySwitch(HomeEntity, SwitchEntity):
-    """A switch of the holiday (concept section 5.11), kept in the controller's state file."""
-
-    _key: str
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_<key>``."""
-        super().__init__(runtime, "switch", self._key)
-        self._attr_translation_key = self._key
-
-    @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return self.runtime.holiday is not None
-
-
-class HolidaySwitch(_HolidaySwitch):
-    """On: the holiday set by the dates on the dashboard acts (H1). Off the first time it
-    appears; it turns itself off once its holiday is over. Switching it on is refused without
-    both dates, with the end not after the start, or for a holiday that is over (H9)."""
-
-    _key = "holiday"
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the dashboard's holiday acts."""
-        holiday = self.runtime.holiday
-        return holiday is not None and holiday.armed
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Arm the dashboard's holiday."""
-        self.runtime.set_holiday_switch(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """End the dashboard's holiday, also one in effect."""
-        self.runtime.set_holiday_switch(False)
-
-
-class HolidayWarmupSwitch(_HolidaySwitch):
-    """On: every holiday ends with the warm-up for the return (H3). On the first time it
-    appears, and kept for every holiday after it, from the dashboard or the calendar."""
-
-    _key = "holiday_warmup"
-
-    @property
-    def is_on(self) -> bool:
-        """Whether a holiday ends with the warm-up."""
-        holiday = self.runtime.holiday
-        return holiday is not None and holiday.warmup
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Warm up before the return."""
-        self.runtime.set_holiday_warmup(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """No warm-up: the holiday temperature holds until the end."""
-        self.runtime.set_holiday_warmup(False)
-
-
-class MouldProtectionSwitch(HomeEntity, SwitchEntity):
-    """On: a room whose mould risk is high is kept at the protection temperature or warmer
-    (row 4a, M9). Off: the mould guard only shows and notifies.
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is off
-    the first time the switch appears. The attribute ``rooms`` names the rooms the guard covers,
-    which the notification package's "High humidity" leaves out (M11).
-    """
-
-    _attr_translation_key = MOULD_PROTECTION
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_mould_protection``."""
-        super().__init__(runtime, "switch", MOULD_PROTECTION)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the protection may raise a room's target."""
-        guard = self.runtime.mould
-        return guard is not None and guard.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``rooms``: the ids of the rooms the mould guard covers (M1, M11)."""
-        guard = self.runtime.mould
-        return {"rooms": guard.covered() if guard is not None else []}
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let the protection raise a room whose risk is high."""
-        self.runtime.set_mould_protection(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """End every protection; each room returns to what rows 4b to 8 give it."""
-        self.runtime.set_mould_protection(False)
-
-
-class DayOffSwitch(HomeEntity, SwitchEntity):
-    """On: today, or tomorrow, was chosen as a day off, and the rooms follow their Sunday on it
-    (concept section 5.20, DO5). The controller keeps the date, so at midnight "tomorrow" is off
-    and "today" on, and a day later "today" is off.
-
-    The attribute ``public_holiday`` says whether the calendar names the day, None while it was
-    not read; ``follows_sunday`` whether the rooms follow their Sunday on it, for either reason.
-    The recorder keeps neither.
-    """
-
-    _unrecorded_attributes = frozenset({"public_holiday", "follows_sunday"})
-
-    def __init__(self, runtime: HeatingRuntime, key: str) -> None:
-        """Set the entity ID ``switch.cave_<key>``."""
-        super().__init__(runtime, "switch", key)
-        self._attr_translation_key = key
-        self._key = key
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the day was chosen by hand."""
-        return self.runtime.day_off_shown(self._key)[0]
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``public_holiday`` and ``follows_sunday``."""
-        return self.runtime.day_off_shown(self._key)[1]
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """The rooms follow their Sunday on the day."""
-        self.runtime.set_day_off(self._key, True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """The day is an ordinary one again, unless it is a public holiday."""
-        self.runtime.set_day_off(self._key, False)
-
-
-class OnOurWaySwitch(HomeEntity, SwitchEntity):
-    """On: somebody is coming home, and every room that follows away is warmed to its own comfort
-    temperature (concept section 5.21). It turns itself off when they are there, and after six
-    hours. Off takes it back. Switching it on is refused where it would do nothing (Z2)."""
-
-    _attr_translation_key = ON_OUR_WAY
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_on_our_way``."""
-        super().__init__(runtime, "switch", ON_OUR_WAY)
-
-    @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return self.runtime.on_our_way is not None
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the rooms are warmed for the arrival now."""
-        way = self.runtime.on_our_way
-        return way is not None and way.running(dt_util.utcnow())
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``until``: when it ends if nobody comes; none while it is off."""
-        way = self.runtime.on_our_way
-        run = way.run if way is not None and self.is_on else None
-        return {"until": run.until.isoformat() if run is not None else None}
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Warm the rooms."""
-        self.runtime.set_on_our_way(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Take it back."""
-        self.runtime.set_on_our_way(False)

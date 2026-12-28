@@ -70,7 +70,6 @@ from .builtin_features import (
     RadiatorFeature,
     ReminderFeature,
     SummerHintsFeature,
-    offers_on_our_way,
 )
 from .clock_step import ClockStep
 from .const import (
@@ -81,19 +80,16 @@ from .const import (
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
     ISSUE_FEATURE_FAILING,
-    MOULD,
-    ON_OUR_WAY,
+    PREHEAT,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_KEY,
     STORAGE_SAVE_DELAY_SECONDS,
     WATCHED_DEVICE_PREFIX,
 )
-from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
 from .correction import Correction, CorrectionState
-from .days_off import AHEAD, DAY_OFF_TODAY, DAY_OFF_TOMORROW, DaysOff
-from .days_off import KEY as DAYS_OFF
+from .days_off import DaysOff
 from .days_off_feature import DaysOffFeature
 from .driver import (
     DEFAULT_STEP,
@@ -122,7 +118,7 @@ from .failing import (
     Failing,
     told,
 )
-from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature
+from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature, refused
 from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import EARLIEST, Holiday, Phase, Refused
@@ -223,29 +219,11 @@ _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
 # key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
 OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
-# Concept section 5.9: ``switch.cave_preheat``, which exists while ``preheat`` is configured.
-PREHEAT: Final = "preheat"
-# Concept section 5.11: the holiday's entities, which exist while ``holiday`` is configured, each
-# as its domain and its key (the entity's unique ID after home_).
-HOLIDAY_ENTITIES: Final = (
-    ("switch", "holiday"),
-    ("datetime", "holiday_start"),
-    ("datetime", "holiday_end"),
-    ("number", "holiday_temperature"),
-    ("switch", "holiday_warmup"),
-    ("number", "holiday_warmup_lead"),
-    ("button", "end_holiday"),
-    ("sensor", "holiday"),
-)
 # Entities of the home that an earlier release had and this one does not: removed from the
 # registry at the start. Work package 107: the warm-up takes each room to its own comfort.
 RETIRED_ENTITIES: Final = (("number", "holiday_warmup_temperature"),)
-# Concept section 5.12: the mould guard's state in the state file, its room sensor
-# ``sensor.cave_<room>_mould_risk``, and the home's ``switch.cave_mould_protection`` and
-# ``number.cave_mould_protection_temperature``, while ``mould`` is configured.
+# Concept section 5.12: ``sensor.cave_<room>_mould_risk``, while ``mould`` is configured.
 MOULD_RISK: Final = "mould_risk"
-MOULD_PROTECTION: Final = "mould_protection"
-MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
 # Concept section 5.2: the home's ``sensor.cave_watched_rooms``, while ``watched_rooms``
 # lists a room without a thermostat (work package 51).
 WATCHED_ROOMS: Final = "watched_rooms"
@@ -269,12 +247,6 @@ HOME_ENTITIES: Final = (
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
-    PREHEAT: "switch",
-    ON_OUR_WAY: "switch",
-    DAY_OFF_TODAY: "switch",
-    DAY_OFF_TOMORROW: "switch",
-    MOULD_PROTECTION: "switch",
-    MOULD_PROTECTION_TEMPERATURE: "number",
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
@@ -292,11 +264,6 @@ FORECAST_TIMEOUT: Final = 10.0
 # A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
 # written or read before (``_part``).
 _ABSENT: Final = object()
-
-
-def _refused(key: str) -> ServiceValidationError:
-    """A refusal on the dashboard, in the words of ``key``."""
-    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
 
 
 def _none() -> None:
@@ -555,17 +522,17 @@ class HeatingRuntime:
         self._presence = PresenceFeature(self, home)
         self._summer = SummerFeature(self, stored.get("summer"), home)
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
-        self._preheat = PreheatFeature(self, stored.get(PREHEAT))
+        self._preheat = PreheatFeature(self, stored.get(PreheatFeature.key))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
         self._leaving = LeavingFeature(self, stored.get(LeavingFeature.key))
         self._reminder = ReminderFeature(self, stored.get(ReminderFeature.key))
         self._guess = GuessFeature(self)
-        self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
-        self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
+        self._holiday = HolidayFeature(self, stored.get(HolidayFeature.key))
+        self._on_our_way = OnOurWayFeature(self, stored.get(OnOurWayFeature.key))
         self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
-        self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
-        self._mould = MouldFeature(self, stored.get(MOULD))
+        self._days_off = DaysOffFeature(self, stored.get(DaysOffFeature.key))
+        self._mould = MouldFeature(self, stored.get(MouldFeature.key))
         self._airing = AiringFeature(self, stored.get(AiringFeature.key))
         self._hints = SummerHintsFeature(self, stored.get(SummerHintsFeature.key))
         self._book = BookFeature(self, self._insights, book)
@@ -1244,16 +1211,6 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
-        if self.config.preheat is not None:
-            wanted.add(PREHEAT)
-        if offers_on_our_way(self.config):
-            wanted.add(ON_OUR_WAY)
-        if self.config.days_off is not None:
-            wanted |= {DAY_OFF_TODAY, DAY_OFF_TOMORROW}
-        if self.config.holiday is not None:
-            wanted.add(HOLIDAY)
-        if self.config.mould is not None:
-            wanted |= {MOULD_PROTECTION, MOULD_PROTECTION_TEMPERATURE}
         return wanted
 
     @callback
@@ -1350,13 +1307,6 @@ class HeatingRuntime:
             entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{HOME_DEVICE_ID}_{key}")
             if entity_id is not None:
                 entities.async_remove(entity_id)
-        if HOLIDAY not in self.wanted_home_extras():
-            for domain, key in HOLIDAY_ENTITIES:
-                unique_id = f"{HOME_DEVICE_ID}_{key}"
-                entity_id = entities.async_get_entity_id(domain, DOMAIN, unique_id)
-                if entity_id is not None:
-                    entities.async_remove(entity_id)
-            self.home_extras.discard(HOLIDAY)
         figures = self.wanted_insight_entities()
         for room_id in self.rooms:
             for measure in MEASURES:
@@ -2263,14 +2213,6 @@ class HeatingRuntime:
         # Without it the sensor shows unknown; the heating and the other entities go on.
         return self.hook(self._preheat, f"its sensor of room {room_id}", shown, _none)
 
-    @callback
-    def set_preheat_switch(self, on: bool) -> None:
-        """``switch.cave_preheat``: off ends every pre-heat that runs (P10)."""
-        if self.preheat is None:
-            return
-        self.preheat.set_switch(on)
-        self._evaluate()
-
     # --- Concept section 5.11: holiday mode -----------------------------------------------------
 
     def _holiday_target(self, now: datetime) -> HolidayTarget | None:
@@ -2305,28 +2247,6 @@ class HeatingRuntime:
         ]
         return min((moment for moment in asked if moment is not None), default=None)
 
-    # --- Concept section 5.20: public holidays and days off ---------------------------------------
-
-    def day_off_shown(self, key: str) -> tuple[bool, dict[str, Any]]:
-        """``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow``: whether the day was
-        chosen by hand (DO5), whether it is a public holiday and what the rooms follow (DO2)."""
-        days, now = self.days_off, dt_util.utcnow()
-        if days is None:
-            return False, {}
-        day = days.today(now) + timedelta(days=AHEAD[key])
-        return days.is_chosen(AHEAD[key], now), {
-            "public_holiday": days.is_public(day),
-            "follows_sunday": days.follows_sunday(day),
-        }
-
-    @callback
-    def set_day_off(self, key: str, on: bool) -> None:
-        """The two switches: the date is kept, not ``on`` (DO5)."""
-        if (days := self.days_off) is None:
-            return
-        days.choose(AHEAD[key], on, dt_util.utcnow())
-        self._evaluate()
-
     def holiday_shown(self) -> tuple[str, dict[str, Any]]:
         """``sensor.cave_holiday``: the holiday in effect, or else the next one planned."""
         holiday = self.holiday
@@ -2350,24 +2270,8 @@ class HeatingRuntime:
 
     def _holiday_change(self, change: Callable[[Holiday], None]) -> None:
         """A change on the dashboard; a refused one raises with its message (H9)."""
-        if self.holiday is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="holiday_not_configured"
-            )
-        try:
-            change(self.holiday)
-        except Refused as err:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key=err.key,
-                translation_placeholders=err.placeholders,
-            ) from None
+        self._holiday.changed(change)
         self._evaluate()
-
-    @callback
-    def set_holiday_switch(self, on: bool) -> None:
-        """``switch.cave_holiday``: on arms the dashboard's holiday, off ends it."""
-        self._holiday_change(lambda holiday: holiday.arm(on, dt_util.utcnow()))
 
     @callback
     def set_holiday_start(self, value: datetime) -> None:
@@ -2378,15 +2282,6 @@ class HeatingRuntime:
     def set_holiday_end(self, value: datetime) -> None:
         """``datetime.cave_holiday_end``."""
         self._holiday_change(lambda holiday: holiday.set_end(value))
-
-    @callback
-    def set_holiday_warmup(self, on: bool) -> None:
-        """``switch.cave_holiday_warmup``."""
-
-        def change(holiday: Holiday) -> None:
-            holiday.warmup = on
-
-        self._holiday_change(change)
 
     @callback
     def set_holiday_number(self, key: str, value: float) -> None:
@@ -2411,27 +2306,6 @@ class HeatingRuntime:
         self._holiday_change(change)
 
     # --- Concept section 5.21: on our way -------------------------------------------------------
-
-    @callback
-    def set_on_our_way(self, on: bool) -> None:
-        """``switch.cave_on_our_way``: on warms the rooms for whoever is coming home, off takes
-        it back (Z1, Z7). Refused where it would do nothing (Z2)."""
-        way = self.on_our_way
-        if way is None:
-            return
-        now = dt_util.utcnow()
-        if not on:
-            way.cancel()
-        elif not way.running(now):
-            if self.home_mode is HomeMode.OFF:
-                raise _refused("on_our_way_heating_off")
-            if self.guest_on:
-                raise _refused("refused_guest_mode")
-            holidays = self._on_our_way.holidays(now)
-            if not holidays and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
-                raise _refused("on_our_way_not_set_back")
-            way.press(now, self._on_our_way.last(), holidays)
-        self._evaluate()
 
     def arrived(self, now: datetime, holidays: frozenset[datetime]) -> None:
         """Somebody who was on the way is home (Z5): the home mode ``away`` ends as by "Back
@@ -2558,14 +2432,6 @@ class HeatingRuntime:
             return None
         call = partial(guard.shown, room_id)
         return self.hook(self._mould, f"its sensor of room {room_id}", call, _none)
-
-    @callback
-    def set_mould_protection(self, on: bool) -> None:
-        """``switch.cave_mould_protection`` (M9)."""
-        if self.mould is None:
-            return
-        self.mould.switch_on = on
-        self._evaluate()
 
     @callback
     def set_mould_protection_temperature(self, value: float) -> None:
@@ -3647,7 +3513,7 @@ class HeatingRuntime:
         summer mode until the season changes (S6).
         """
         if mode is HomeMode.AWAY and self.guest_on:  # G5
-            raise _refused("refused_guest_mode")
+            raise refused("refused_guest_mode")
         if mode is not HomeMode.AUTO and (way := self.on_our_way) is not None:
             way.cancel()  # Z7: nobody is on the way any more
         self.summer.on_hand(mode)
@@ -3746,29 +3612,18 @@ class HeatingRuntime:
             "outdoor_temperature": self.outdoor,
             "summer": stored.get("summer"),
             "summer_day": stored.get("summer_day"),
-            "preheat": None
-            if (preheat := self.preheat) is None
-            else _downloaded(PREHEAT, lambda: preheat.to_dict()),
             # The places of the parts whose feature says what is seen of them, as they were:
             # ``reported`` fills them.
+            "preheat": None,
             "window_reminder": None,
-            "holiday": stored.get(HOLIDAY),
-            "on_our_way": stored.get(ON_OUR_WAY),
-            "mould": stored.get(MOULD),
+            "holiday": None,
+            "on_our_way": None,
+            "mould": None,
             "airing_reminder": None,
             "summer_hints": None,
+            "leaving_note": None,
+            "dry_air": None,
             **reported,
-            # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
-            # in a home with the block; None where it is in the file and could not be set up.
-            **(
-                {}
-                if self.config.days_off is None
-                else {
-                    DAYS_OFF: None
-                    if (days_off := self.days_off) is None
-                    else _downloaded(DAYS_OFF, lambda: {"weeks": sorted(days_off.weeks)})
-                }
-            ),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
