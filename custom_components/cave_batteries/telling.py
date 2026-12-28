@@ -89,6 +89,10 @@ async def send(
         fields["tag"] = note.tag
     if note.later:
         fields["later"] = True
+    if not hass.services.has_service("script", NOTIFY_SCRIPT):
+        _LOGGER.warning(
+            "script.%s does not exist: the message is shown in Home Assistant only", NOTIFY_SCRIPT
+        )
     sent = False
     for index, service in enumerate(recipients or (None,)):
         data = dict(fields)

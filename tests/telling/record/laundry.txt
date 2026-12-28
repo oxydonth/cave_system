@@ -527,93 +527,121 @@ script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cav
 log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 
 ## done, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## done, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## reminder, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## reminder, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## stopped, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## stopped, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## overload, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Laundry"}
 
 ## overload, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Laundry"}
 
 ## done and taken back, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 
 ## done and taken back, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 
 ## care, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 
 ## care, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 
 ## care and done, en, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## care and done, en, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## done, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## done, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## reminder, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## reminder, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## stopped, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## stopped, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## overload, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
 
 ## overload, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
 
 ## done and taken back, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 
 ## done and taken back, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 
 ## care, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 
 ## care, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 
 ## care and done, de, script missing
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## care and done, de, script missing, two recipients
+log WARNING custom_components.cave_laundry: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}

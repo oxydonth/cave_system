@@ -121,37 +121,49 @@ log WARNING custom_components.cave_bins: script.cave_notify failed (HomeAssistan
 persistent_notification.create {"message": "Der Abfallkalender endet heute. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus.", "notification_id": "cave_bins_calendar", "title": "Müll"}
 
 ## collection, en, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Tomorrow: paper, organic.", "notification_id": "cave_bins_collection", "title": "Bins"}
 
 ## unknown entry tomorrow, en, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The city's calendar has entries that fit no bin, on 2030-07-02. Add them to match or ignore in cave/bins.yaml and run ./cave apply.", "notification_id": "cave_bins_unknown", "title": "Bins"}
 
 ## unknown entries later, en, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The city's calendar has entries that fit no bin, on 2030-07-20 and 2030-07-20. Add them to match or ignore in cave/bins.yaml and run ./cave apply.", "notification_id": "cave_bins_unknown", "title": "Bins"}
 
 ## unknown entries, many, en, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The city's calendar has entries that fit no bin, on 2030-07-20, 2030-07-21, 2030-07-22, 2030-07-23, 2030-07-24, 2030-07-25, 2030-07-26, 2030-07-27, 2030-07-28, 2030-07-29 and 2 more days. Add them to match or ignore in cave/bins.yaml and run ./cave apply.", "notification_id": "cave_bins_unknown", "title": "Bins"}
 
 ## dates running out, en, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The bin calendar reaches until 2030-07-20. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply.", "notification_id": "cave_bins_calendar", "title": "Bins"}
 
 ## last date, en, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The bin calendar ends today. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply.", "notification_id": "cave_bins_calendar", "title": "Bins"}
 
 ## collection, de, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Morgen: paper, organic.", "notification_id": "cave_bins_collection", "title": "Müll"}
 
 ## unknown entry tomorrow, de, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Der Kalender der Stadt hat Einträge, die zu keiner Tonne passen, am 02.07.2030. Ergänze sie in cave/bins.yaml bei match oder ignore und führe ./cave apply aus.", "notification_id": "cave_bins_unknown", "title": "Müll"}
 
 ## unknown entries later, de, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Der Kalender der Stadt hat Einträge, die zu keiner Tonne passen, am 20.07.2030 und 20.07.2030. Ergänze sie in cave/bins.yaml bei match oder ignore und führe ./cave apply aus.", "notification_id": "cave_bins_unknown", "title": "Müll"}
 
 ## unknown entries, many, de, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Der Kalender der Stadt hat Einträge, die zu keiner Tonne passen, am 20.07.2030, 21.07.2030, 22.07.2030, 23.07.2030, 24.07.2030, 25.07.2030, 26.07.2030, 27.07.2030, 28.07.2030, 29.07.2030 und 2 weiteren Tagen. Ergänze sie in cave/bins.yaml bei match oder ignore und führe ./cave apply aus.", "notification_id": "cave_bins_unknown", "title": "Müll"}
 
 ## dates running out, de, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Der Abfallkalender reicht bis zum 20.07.2030. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus.", "notification_id": "cave_bins_calendar", "title": "Müll"}
 
 ## last date, de, script missing
+log WARNING custom_components.cave_bins: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Der Abfallkalender endet heute. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus.", "notification_id": "cave_bins_calendar", "title": "Müll"}

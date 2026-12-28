@@ -27,9 +27,9 @@ from tools import cameras, lamps
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENTS = ROOT / "custom_components"
-# The integrations that send through telling.py so far. Work package 119 adds cave_dwd (pull
-# request 3) and cave_heating (4): six in all.
-HAVE_IT = {"cave_batteries", "cave_bins", "cave_cooling", "cave_laundry"}
+# The integrations that send through telling.py so far. Work package 119 adds cave_heating (pull
+# request 4): six in all.
+HAVE_IT = {"cave_batteries", "cave_bins", "cave_cooling", "cave_dwd", "cave_laundry"}
 
 ONE, TWO = "notify.mobile_app_one", "notify.mobile_app_two"
 WORDS = "WORDS-OF-THE-ERROR"
@@ -149,6 +149,24 @@ async def test_when_no_call_works_it_is_shown_in_the_ui_with_the_uis_message(
     assert await telling.send(hass, note, (ONE, TWO)) is Told.SHOWN
     assert scripts.of("create") == [{**SHOWN, "message": "Escaped"}]
     assert len(scripts.of("cave_notify")) == (0 if missing else 2)
+
+
+async def test_a_missing_script_is_said_once_for_each_note_without_the_note(
+    hass: HomeAssistant, scripts: Scripts, caplog: pytest.LogCaptureFixture
+) -> None:
+    hass.services.async_remove("script", "cave_notify")
+    hass.services.async_remove("script", "cave_notify_clear")
+    said = "WARNING script.cave_notify does not exist: the message is shown in Home Assistant only"
+
+    await telling.send(hass, NOTE, (ONE, TWO))
+    assert lines(caplog) == [said]
+    await telling.send(hass, NOTE)
+    assert lines(caplog) == [said, said]
+    # Taking it back says nothing: there is nothing on a phone to be missed.
+    await telling.clear(hass, "cave_test", (ONE, TWO))
+    assert lines(caplog) == [said, said]
+    assert "Title" not in caplog.text
+    assert "cave_test" not in caplog.text
 
 
 @pytest.mark.parametrize("gone", [False, True])

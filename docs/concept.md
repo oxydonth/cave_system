@@ -5034,7 +5034,7 @@ The region is in the DWD entry's title, the device's name, the entity IDs, the a
     The store is written before the messages of a step are sent, so a stop between the two never repeats one.
     An event with a severe message in that step is stored as not yet sure until it was sent: after a stop between the two it is sent again, under the same id.
     A stop or a reload waits for a step that is sending, at most 30 seconds; a step that outlasts that writes nothing more.
-    Each call of a script is given 20 seconds, and a call that fails is not repeated.
+    Each call of a script is given 20 seconds, and a call that fails is not repeated while Home Assistant runs; a severe message that no call brought to a phone stays stored as not yet sure (U11).
   - **Every told event has its own id and tag,** stored with it: `cave_dwd_<kind>`, then `cave_dwd_<kind>_2` and so on while another message of the kind is still there.
     So a later event neither replaces an earlier one's message nor takes it away.
   - **Bounds.** At most 5 messages of a kind stand side by side.
@@ -5061,7 +5061,13 @@ The region is in the DWD entry's title, the device's name, the entity IDs, the a
   - The first call of a firm warning's message of level 3 or 4 sets `tv: true` (rule F14 of work package 82); level 2 and below and advance information do not. `cave_dwd.test` does the same.
   - It holds no text of the DWD and no place, because it passes the phone makers' push services and lies on a locked screen. It is sent, home or away, without saying which.
 - **U9 The DWD's text** is shown on "More" only, in German and marked as such: folded to one line, cut at 500 characters, and escaped so that no Markdown, HTML, link or template in it works.
-- **U11 It only tells.** It calls `script.cave_notify` and `script.cave_notify_clear` and nothing else, and nothing that switches reads it.
+- **U11 It only tells.** It calls `script.cave_notify` and `script.cave_notify_clear`, and nothing that switches reads it.
+  When no recipient's call of `script.cave_notify` works, because the script is missing, fails or is given up (U6), the message is shown in Home Assistant's own notifications (`persistent_notification.create`) under the id of the message, so it replaces one there and never stands beside it.
+  When no call of `script.cave_notify_clear` works, it is dismissed there (`persistent_notification.dismiss`).
+  This holds for the warnings, the morning message of U20 and `cave_dwd.test`, and it calls nothing else.
+  A restart of Home Assistant removes it from there, as it does every notification of its own.
+  Such a message counts as sent (U6), except one of level 3 or 4: its event stays stored as not yet sure, and it is sent again after the next start or reload of the integration while the warning is in force, once for each.
+  The same holds for one of level 3 or 4 that was being sent while Home Assistant stopped, because a stop can cut off the second recipient; the first may then get it twice.
 
 ### 22.5 Configuration and entities
 
