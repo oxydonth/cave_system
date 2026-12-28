@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.summer import SummerMode
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
@@ -107,6 +108,17 @@ async def test_the_outdoor_temperature_of_a_sensor_is_shown_in_celsius(
     assert state.attributes["source"] == SOURCE
     assert state.attributes["daily_means"] == []
     assert hass.states.get(SEASON) is None, "the season exists only with summer:"
+
+
+async def test_the_download_has_the_outdoor_temperature_and_its_day(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    outdoor(home, 12.3)
+    entry = await home.start(config(outdoor_temperature=SOURCE))
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert shown["outdoor_temperature"] == 12.3
+    assert shown["summer_day"] == home.runtime()._serialize()["summer_day"]
+    assert shown["summer_day"].keys() == {"day_start", "weighted", "covered", "at"}
 
 
 async def test_a_weather_entitys_temperature_attribute_is_read_and_fahrenheit_converted(
