@@ -2644,6 +2644,14 @@ If it did, the home would count as occupied and the button would be hidden; with
   The page [messages.md](messages.md) lists every message in both languages.
 - **Text from outside.** A persistent notification is read as Markdown, a phone shows plain text.
   A sender that repeats a name somebody outside chose gives the script `ui_message`, the same words with that name escaped; the phones and the TV get `message`.
+- **A text that is shown** (work package 119) is made fit by rules with a name, in `shown.py`: the same file in the parcels, the heating and the weather warnings.
+  - `one_line` folds white space.
+  - `cleaned`, for whatever somebody outside wrote, folds, takes out every character of the Unicode category C (control, format, direction, private use, unassigned) and every combining mark after the second in a row, and folds again.
+  - `for_phone`, for a stranger's text in a message to a phone, takes out `<` and `>`, folds, then takes out any "&" that could begin an HTML entity; marks that only a bracket held apart are at most two as well.
+  - `cut` leaves at most as many characters as it is given, the last one "…" when something is missing, with no blank before it.
+  - `markdown_own`, for the owner's names where Markdown is read, is `one_line` with the 12 signs ``\*_[]<>&`~#|`` escaped.
+  - `markdown_stranger`, for a stranger's text there, escapes all 32 ASCII punctuation marks.
+  - The order is part of the rule: `cleaned`, `for_phone`, `cut`, then the escaping. Whether a text may be shown at all (an address, a code) is asked before `cut`.
 - **Buttons on the phone** (work package 41, 7 December 2026): `actions` of `script.cave_notify` is a list of at most three buttons, each with `action` and `title`, and with `action` `URI` also `uri`, the format the Home Assistant app reads on both Android and iOS (its "Actionable notifications", section 16).
   They go along, under `data`, only when the helper names that app's notify action (`notify.mobile_app_...`); any other notify action gets the title and the message alone, as without buttons, and the persistent notification never shows them.
   A press comes back as the event `mobile_app_notification_action`, handled by whoever offered the button, which ignores every action not its own.

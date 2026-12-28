@@ -73,9 +73,9 @@ def _moment(value: object) -> datetime | None:
 
 
 def plain_text(*parts: object) -> str:
-    """The DWD's words as one line of plain text: folded, cut at ``MAX_TEXT`` characters, and
-    with every punctuation mark escaped, so that no Markdown, HTML, link or address works (U9).
-    """
+    """The DWD's words as one line of plain text: ``cleaned``, ``cut`` to ``MAX_TEXT`` characters,
+    and ``markdown_stranger``, so that no Markdown, HTML, link or address works (U9;
+    ``shown.py``)."""
     words = " ".join(part[: 4 * MAX_TEXT] for part in parts if isinstance(part, str) and part)
     return markdown_stranger(cut(cleaned(words), MAX_TEXT))
 
