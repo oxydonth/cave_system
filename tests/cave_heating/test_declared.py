@@ -455,6 +455,26 @@ async def test_an_entity_that_cannot_be_added_does_not_stop_the_start(
     assert home.runtime().diagnostics()["failing"] == {}
 
 
+class NoSwitch(Probe):
+    """A probe with a switch that does not say what a switch has to."""
+
+    shows = None
+    entities = (DeclaredEntity(platform=Platform.SWITCH, key="probe", wanted=lambda c: True),)
+
+
+async def test_a_switch_that_is_not_declared_as_one_is_told(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Passed over in silence, nobody would know why it is missing."""
+    adds(monkeypatch, NoSwitch)
+    await thermostats(home)
+    await home.start(every_feature())
+    assert hass.states.get(SWITCH) is None
+    assert home.runtime().diagnostics()["failing"] == {
+        "the probe: adding switch.probe": "TypeError"
+    }
+
+
 async def test_a_declared_sensor_is_unavailable_when_it_is_no_longer_there(
     hass: HomeAssistant, home: FakeHome
 ) -> None:
