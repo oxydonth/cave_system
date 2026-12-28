@@ -9,17 +9,31 @@ from __future__ import annotations
 
 import copy
 import json
-from typing import Any
+from functools import partial
+from typing import Any, cast
 
 import pytest
 
-from custom_components.cave_heating.diagnostics import redacted
+from custom_components.cave_heating import diagnostics
+from custom_components.cave_heating.builtin_features import ReminderFeature
 from custom_components.cave_heating.preheat import Result
+from custom_components.cave_heating.schema import HeatingConfig
 
 REDACTED = "**REDACTED**"
 LIVING = "living_room"
 TRV = "climate.living_trv"
 NO_HEAT_DAYS = dict.fromkeys(("last_shown", "late_shown", "probe_due", "probed_on"), "2030-01-07")
+
+
+def redacted(data: dict[str, Any]) -> dict[str, Any]:
+    """``data`` as the download shows it: the window reminder says itself what is seen of it."""
+    reminder: Any = ReminderFeature(cast(Any, None))
+    own = {
+        name: partial(reminder.download, name, config=HeatingConfig())
+        for name in ("window_reminder",)
+        if name in data
+    }
+    return diagnostics.redacted(data, own)
 
 
 def warmup(**fields: Any) -> dict[str, Any]:

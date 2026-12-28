@@ -43,7 +43,6 @@ from .const import (
     MOULD,
     ON_OUR_WAY,
     RADIATOR_CHECK,
-    WINDOW_REMINDER,
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
@@ -708,11 +707,31 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
     # The note puts off a reminder due in the same evaluation, so that one message goes and not two
     # (work package 90, J9).
     after = ("an optional message",)
-    key = WINDOW_REMINDER
+    key = "window_reminder"
+    entities = (DeclaredSwitch(key=key),)
+    # Whether each contact says open now, but no opening, a contact's or a detected one, with its
+    # moments and texts: windows are opened by people. Nor whether the message at leaving was sent.
+    shows = frozenset({"switch", "contacts"})
+    words = "failing_window_reminder"
     host: HeatingRuntime
 
     def block(self, config: HeatingConfig) -> WindowReminderConfig | None:
         return config.window_reminder
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The reminder notifies; the first time the switch appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: the ids of the rooms of heating.yaml it covers (W1), which the notification
+        package's "Window left open" leaves out (W10)."""
+        return {"rooms": self.instance.covered() if self.instance is not None else []}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off holds every reminder and the message at leaving back (W5). On, one that was held
+        back meanwhile goes out at once."""
+        if self.instance is not None:
+            self.instance.switch_on = on
 
     def create(
         self, block: WindowReminderConfig, config: HeatingConfig, now: datetime

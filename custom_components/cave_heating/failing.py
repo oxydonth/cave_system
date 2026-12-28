@@ -52,7 +52,6 @@ WORDS: Final[dict[str, str]] = {
     "the radiator check": "failing_radiator_check",
     "the pre-heat": "failing_preheat",
     "the insights": "failing_insights",
-    "the window-open reminder": "failing_window_reminder",
     "the window guess": "failing_window_guess",
     "the holiday mode": "failing_holiday",
     "the mould guard": "failing_mould",

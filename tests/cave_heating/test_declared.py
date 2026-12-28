@@ -64,7 +64,6 @@ NOT_YET: Final = {
     "the radiator check",
     "the pre-heat",
     "the insights",
-    "the window-open reminder",
     "the window guess",
     "the holiday mode",
     "the mould guard",

@@ -92,7 +92,6 @@ from .const import (
 )
 from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
-from .const import WINDOW_REMINDER as WINDOW_REMINDER
 from .correction import Correction, CorrectionState
 from .days_off import AHEAD, DAY_OFF_TODAY, DAY_OFF_TOMORROW, DaysOff
 from .days_off import KEY as DAYS_OFF
@@ -229,7 +228,6 @@ OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
 # Concept section 5.9: ``switch.cave_preheat``, which exists while ``preheat`` is configured.
 PREHEAT: Final = "preheat"
-# Concept section 5.10: ``switch.cave_window_reminder``, while ``window_reminder`` is configured.
 # Concept section 5.11: the holiday's entities, which exist while ``holiday`` is configured, each
 # as its domain and its key (the entity's unique ID after home_).
 HOLIDAY_ENTITIES: Final = (
@@ -275,7 +273,6 @@ HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
     PREHEAT: "switch",
-    WINDOW_REMINDER: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
@@ -564,7 +561,7 @@ class HeatingRuntime:
         self._preheat = PreheatFeature(self, stored.get(PREHEAT))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
         self._leaving = LeavingFeature(self, stored.get(LeavingFeature.key))
-        self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
+        self._reminder = ReminderFeature(self, stored.get(ReminderFeature.key))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
@@ -1258,8 +1255,6 @@ class HeatingRuntime:
             wanted.add(SEASON)
         if self.config.preheat is not None:
             wanted.add(PREHEAT)
-        if self.config.window_reminder is not None:
-            wanted.add(WINDOW_REMINDER)
         if offers_on_our_way(self.config):
             wanted.add(ON_OUR_WAY)
         if self.config.days_off is not None:
@@ -2681,14 +2676,6 @@ class HeatingRuntime:
 
         return report(window_sources(self.config), contact, self.window_guess)
 
-    @callback
-    def set_window_reminder(self, on: bool) -> None:
-        """``switch.cave_window_reminder``: off holds every reminder back (W5)."""
-        if self.window_reminder is None:
-            return
-        self.window_reminder.switch_on = on
-        self._evaluate()
-
     def insight_today(self, room_id: str, measure: str) -> tuple[float | None, float]:
         """A room's figure of today up to now, and today's hours not known."""
         if self.insights is None:
@@ -3779,11 +3766,12 @@ class HeatingRuntime:
             "preheat": None
             if (preheat := self.preheat) is None
             else _downloaded(PREHEAT, lambda: preheat.to_dict()),
-            "window_reminder": stored.get(WINDOW_REMINDER),
+            # The places of the parts whose feature says what is seen of them, as they were:
+            # ``reported`` fills them.
+            "window_reminder": None,
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
-            # Their places in the download, as they were: ``reported`` fills them.
             "airing_reminder": None,
             "summer_hints": None,
             **reported,

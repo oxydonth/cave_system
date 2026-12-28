@@ -1,11 +1,10 @@
 """The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
 its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
-others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10),
-``switch.cave_window_reminder`` (concept section 5.10), the holiday's ``switch.cave_holiday`` and
-``switch.cave_holiday_warmup`` (concept section 5.11), ``switch.cave_mould_protection`` (concept
-section 5.12, M9), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow`` (concept
-section 5.20). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has
-``presence``."""
+others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10), the holiday's
+``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11),
+``switch.cave_mould_protection`` (concept section 5.12, M9), and ``switch.cave_day_off_today`` and
+``switch.cave_day_off_tomorrow`` (concept section 5.20). And ``switch.cave_on_our_way`` (concept
+section 5.21), while the home has ``presence``."""
 
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ from .const import ON_OUR_WAY
 from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
-from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
+from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -47,9 +46,6 @@ async def async_setup_entry(
         if PREHEAT in keys:
             runtime.home_extras.add(PREHEAT)
             entities.append(PreheatSwitch(runtime))
-        if WINDOW_REMINDER in keys:
-            runtime.home_extras.add(WINDOW_REMINDER)
-            entities.append(WindowReminderSwitch(runtime))
         if ON_OUR_WAY in keys:
             runtime.home_extras.add(ON_OUR_WAY)
             entities.append(OnOurWaySwitch(runtime))
@@ -143,41 +139,6 @@ class PreheatSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """End every pre-heat that runs and start none early; the rooms go on learning."""
         self.runtime.set_preheat_switch(False)
-
-
-class WindowReminderSwitch(HomeEntity, SwitchEntity):
-    """On: the window-open reminder notifies. Off: no reminder and no leaving message (W5).
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is on
-    the first time the switch appears. The attribute ``rooms`` names the rooms of heating.yaml
-    the reminder covers, which the notification package's "Window left open" leaves out (W10).
-    """
-
-    _attr_translation_key = WINDOW_REMINDER
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_window_reminder``."""
-        super().__init__(runtime, "switch", WINDOW_REMINDER)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the reminder notifies."""
-        reminder = self.runtime.window_reminder
-        return reminder is not None and reminder.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``rooms``: the ids of the rooms of heating.yaml the reminder covers (W1, W10)."""
-        reminder = self.runtime.window_reminder
-        return {"rooms": reminder.covered() if reminder is not None else []}
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let the reminder notify; a reminder held back meanwhile goes out at once."""
-        self.runtime.set_window_reminder(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Hold every reminder and the leaving message back."""
-        self.runtime.set_window_reminder(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):
