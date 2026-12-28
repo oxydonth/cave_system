@@ -126,12 +126,10 @@ from .failing import (
     told,
 )
 from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature
-from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import EARLIEST, Holiday, Phase, Refused
-from .holiday import KEY as HOLIDAY_KEY
 from .home_features import OutdoorFeature, PresenceFeature, SummerFeature
 from .insights import (
     HEAT_CALL,
@@ -304,14 +302,6 @@ FORECAST_TIMEOUT: Final = 10.0
 # A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
 # written or read before (``_part``).
 _ABSENT: Final = object()
-
-
-def _logged(key: str) -> str:
-    """A notification as a warning names it. The ids of the note of work package 90, of the
-    holiday and of guest mode say something of who is at home, so they are not
-    written."""
-    hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY, QUESTION_KEY)
-    return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
 
 
 def _refused(key: str) -> ServiceValidationError:
@@ -2612,7 +2602,7 @@ class HeatingRuntime:
         if not isinstance(action, str) or reminder is None:
             return
         if reminder.press(action, dt_util.utcnow()):
-            _LOGGER.info("Window-open reminder: %s pressed on the phone", action)
+            _LOGGER.info("A button of a notification was pressed on the phone")
             self._evaluate()
 
     # --- Concept section 5.15: the summer hints ---------------------------------------------------
@@ -2778,6 +2768,9 @@ class HeatingRuntime:
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
+        The log and the tasks never say which notification it is: some would say who is at home
+        (work package 118). Of an error they have the type alone, whose words can repeat it.
+
         ``copy`` false shows it in the UI only, also through the script, which then sends nothing
         to the phone (section 6). ``actions``, the buttons of the Home Assistant phone app
         (``action`` and ``title``; section 6), go to the script only when there are any; the
@@ -2788,10 +2781,9 @@ class HeatingRuntime:
         ``tv`` asks the script to show the copy on the TV too (section 23.2, F14). ``later`` says
         that the copy can wait for the daily summary (the script's field, section 6).
         ``ui_message`` is what the notification in the UI, which is read as Markdown, says instead
-        of the message: it holds text from outside, escaped, which therefore stays out of the log.
+        of the message: it holds text from outside, escaped.
         """
         notification_id = f"{DOMAIN}_{note.key}"
-        logged = _logged(note.key)
         # In the setting's language, read as the message is made. A plain text (a kept one) goes
         # as it is.
         language = current(self.hass)
@@ -2830,20 +2822,31 @@ class HeatingRuntime:
                 _LOGGER.warning(
                     "script.%s failed (%s); notifying in the UI only",
                     NOTIFY_SCRIPT,
-                    err if in_ui is None else type(err).__name__,
+                    type(err).__name__,
                 )
             try:
                 await self.hass.services.async_call("persistent_notification", "create", shown)
             except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning("The notification %s could not be shown: %s", logged, err)
+                _LOGGER.warning("A notification could not be shown (%s)", type(err).__name__)
 
-        self.entry.async_create_task(
-            self.hass, send(), f"{DOMAIN} notify {note.key}", eager_start=False
-        )
+        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} notify", eager_start=False)
 
     def dismiss(self, key: str) -> None:
         """Remove a notification of this integration from the UI; nothing is pushed."""
-        self._call("persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"})
+        self.entry.async_create_task(
+            self.hass, self._dismissed(key, blocking=True), f"{DOMAIN} dismiss", eager_start=False
+        )
+
+    async def _dismissed(self, key: str, *, blocking: bool) -> None:
+        try:
+            await self.hass.services.async_call(
+                "persistent_notification",
+                "dismiss",
+                {"notification_id": f"{DOMAIN}_{key}"},
+                blocking=blocking,
+            )
+        except Exception as err:  # logged; the heating goes on
+            _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
 
     def _clear(self, key: str, *, notify_service: str | None = None) -> None:
         """Remove a notification sent with its tag from the UI and from the phone app, through
@@ -2851,7 +2854,6 @@ class HeatingRuntime:
         exist or fails. The script sends the app ``clear_notification``, which shows nothing, and
         any other notify action nothing at all."""
         notification_id = f"{DOMAIN}_{key}"
-        logged = _logged(key)
 
         async def clear() -> None:
             try:
@@ -2866,16 +2868,13 @@ class HeatingRuntime:
                     return
             except Exception as err:  # a notification never stops the heating
                 _LOGGER.warning(
-                    "script.%s failed (%s); removing it from the UI only", CLEAR_SCRIPT, err
+                    "script.%s failed (%s); removing it from the UI only",
+                    CLEAR_SCRIPT,
+                    type(err).__name__,
                 )
-            try:
-                await self.hass.services.async_call(
-                    "persistent_notification", "dismiss", {"notification_id": notification_id}
-                )
-            except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning("The notification %s could not be removed: %s", logged, err)
+            await self._dismissed(key, blocking=False)
 
-        self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear {key}", eager_start=False)
+        self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear", eager_start=False)
 
     # --- Concept section 5.7: what the outdoor temperature's and the season's entities show ------
 

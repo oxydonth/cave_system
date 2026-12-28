@@ -8,17 +8,17 @@ The probe of ``test_features.py`` declares two switches here, and nothing else n
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, Final
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.diagnostics import REDACTED
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceRegistry
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
@@ -34,6 +34,7 @@ from custom_components.cave_heating.features import (
 )
 from custom_components.cave_heating.runtime import HOME_ENTITIES, HOME_EXTRA_DOMAINS
 from custom_components.cave_heating.schema import HeatingConfig
+from custom_components.cave_heating.summer import Notification
 from custom_components.cave_heating.texts import say, text
 from custom_components.cave_heating.window_reminder import Button, Message
 from tests.cave_heating.fakes import FakeHome
@@ -577,4 +578,91 @@ async def test_a_message_goes_also_when_the_state_file_cannot_be_written(
         await home.settle()
     assert [name for name, _ in told] == ["cave_notify"]
     assert "The state file could not be written before a message" in caplog.text
+    caplog.clear()
+
+
+# --- the log -------------------------------------------------------------------------------------
+
+#: The id of a message that would say who is at home, and its words, which an error can repeat.
+SECRET: Final = "nobody_home"
+SECRETS: Final = Message(SECRET, say("window_title"), say("clock_step"), markdown=say("clock_step"))
+PLAIN: Final = Message(SECRET, say("window_title"), say("clock_step"))
+GONE: Final = Message(SECRET, say("window_title"), None)
+
+WAYS: Final[dict[str, Callable[[Any], None]]] = {
+    "send": lambda r: r.send(SECRETS, ("notify.a",)),
+    "send without the state file": lambda r: r.send(SECRETS, stored=False),
+    "send_hint": lambda r: r.send_hint(PLAIN, ()),
+    "send_leaving": lambda r: r.send_leaving(PLAIN, (), lambda: True),
+    "send_guest": lambda r: r.send_guest(PLAIN, (), lambda: True),
+    "send_radiator": lambda r: r.send_radiator(PLAIN, ()),
+    "send_reminder": lambda r: r.send_reminder(PLAIN),
+    "send_mould": lambda r: r.send_mould(PLAIN),
+    "notify": lambda r: r.notify(Notification(SECRET, say("window_title"), say("clock_step"))),
+}
+BACK: Final[dict[str, Callable[[Any], None]]] = {
+    "clear": lambda r: r.clear(SECRET, ("notify.a",)),
+    "clear_leaving": lambda r: r.clear_leaving(()),
+    "send_reminder, removed from the UI": lambda r: r.send_reminder(GONE),
+    "send_mould, removed": lambda r: r.send_mould(GONE),
+    "dismiss": lambda r: r.dismiss(SECRET),
+}
+
+
+async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    told: list[Any],
+) -> None:
+    """Whatever fails, and whoever sends: the lines and the names are the same for all, so that
+    no list of the ones to hold back can be forgotten. An error's words can repeat the message."""
+    await thermostats(home)
+    await home.start(every_feature())
+    runtime = home.runtime()
+    names: list[str] = []
+    create, call = ConfigEntry.async_create_task, ServiceRegistry.async_call
+
+    def named(self: Any, hass: Any, target: Any, name: str | None = None, **more: Any) -> Any:
+        names.append(str(name))
+        return create(self, hass, target, name, **more)
+
+    async def fails(self: Any, domain: str, service: str, data: Any, **more: Any) -> Any:
+        if domain in ("script", "persistent_notification"):
+            raise HomeAssistantError(f"cannot do {data}")
+        return await call(self, domain, service, data, **more)
+
+    async def unwritten(_data: Any) -> None:
+        raise OSError("no space")
+
+    monkeypatch.setattr(ConfigEntry, "async_create_task", named)
+    monkeypatch.setattr(ServiceRegistry, "async_call", fails)
+    monkeypatch.setattr(runtime._store, "async_save", unwritten)
+    caplog.set_level(logging.DEBUG, "custom_components.cave_heating")
+
+    async def said(way: Callable[[Any], None]) -> tuple[set[str], set[str]]:
+        caplog.clear()
+        names.clear()
+        way(runtime)
+        await home.settle()
+        return set(caplog.messages), set(names)
+
+    failed = "script.cave_notify failed (HomeAssistantError); notifying in the UI only"
+    shown = {failed, "A notification could not be shown (HomeAssistantError)"}
+    unsaved = "The state file could not be written before a message"
+    for way, send in WAYS.items():
+        lines, tasks = await said(send)
+        first = way in ("send", "send_hint", "send_leaving", "send_guest")
+        assert lines == shown | ({unsaved} if first else set()), way
+        assert tasks == {"cave_heating notify"} | ({"cave_heating message"} if first else set())
+    runtime._tagged.discard(SECRET)
+    for way, take in BACK.items():
+        lines, tasks = await said(take)
+        by_script = way in ("clear", "clear_leaving")
+        gone = "script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only"
+        assert lines == {"A notification could not be removed (HomeAssistantError)"} | (
+            {gone} if by_script else set()
+        ), way
+        assert tasks == {"cave_heating clear" if by_script else "cave_heating dismiss"}, way
     caplog.clear()
