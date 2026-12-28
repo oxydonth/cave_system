@@ -51,6 +51,7 @@ SECONDS: Final[dict[str, float]] = {
     "test_both_machines_run_their_cycles_to_one_notification_each_and_are_emptied": 273,
     "test_the_demos_portasplit_cools_the_bedroom_through_home_assistant": 42,
     "test_the_arrival_rule_opens_once_and_not_twice": 153,
+    # About 30 more straight after the arrival's scenario: it waits for the end of the repeat lock.
     "test_a_restart_of_home_assistant_sends_no_impulse[closed]": 34,
     "test_a_restart_of_home_assistant_sends_no_impulse[open]": 54,
     # The release file is read every 30 seconds: the first scenario of the update in a part waits

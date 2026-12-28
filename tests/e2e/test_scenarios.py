@@ -847,6 +847,20 @@ def restart_home_assistant(home: Home) -> None:
 @pytest.mark.parametrize("door", ["closed", "open"])
 def test_a_restart_of_home_assistant_sends_no_impulse(home: Home, door: str) -> None:
     """Rule G6, with everything an arrival would need in place, but no arrival."""
+    arrival = GARAGE.arrival
+    assert arrival is not None
+    lock = arrival.repeat_lock
+
+    def unlocked() -> bool:
+        """No arrival within the repeat lock, which outlasts a restart: after the arrival's
+        scenario it would refuse the very opening this one looks for. The last command does not
+        outlast one, but no scenario restarts Home Assistant that soon after an arrival."""
+        shown = home.state(COVER)["attributes"]
+        if shown["last_command_by"] != "arrival":
+            return True
+        return datetime.now(UTC) - datetime.fromisoformat(shown["last_command_at"]) > lock
+
+    home.wait_until(unlocked, "the repeat lock to pass", lock.total_seconds() + 10)
     door_is(home, door)
     home.call("input_boolean", "turn_on", entity_id=PHONE_IN_CAR)
     home.call("switch", "turn_on", entity_id=ARRIVAL_SWITCH)

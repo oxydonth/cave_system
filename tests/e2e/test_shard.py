@@ -226,8 +226,8 @@ def test_the_pipelines_parts_are_every_scenario_once_split_by_measured_time():
 
 
 def test_the_pipelines_parts_take_about_equally_long():
-    """By the measured times, the dashboard included: no part, and no scenario that outgrew the
-    others, holds the pipeline up alone."""
+    """By the measured times, the dashboard included: no part, and no measured scenario that outgrew
+    the others, holds the pipeline up alone. A scenario without a measured time is not seen here."""
     parts = pipeline_parts()
     names = list(shard.SECONDS)
     loads = [
