@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.summer import SummerMode
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
@@ -73,6 +74,11 @@ async def started(home: FakeHome, freezer: FrozenDateTimeFactory) -> FakeThermos
     return trv
 
 
+def failing(home: FakeHome) -> dict[str, str]:
+    found: dict[str, str] = home.runtime()._failing.kinds
+    return found
+
+
 def season(home: FakeHome) -> tuple[str, dict[str, Any]]:
     state = home.state(SEASON)
     return state.state, dict(state.attributes)
@@ -107,6 +113,17 @@ async def test_the_outdoor_temperature_of_a_sensor_is_shown_in_celsius(
     assert state.attributes["source"] == SOURCE
     assert state.attributes["daily_means"] == []
     assert hass.states.get(SEASON) is None, "the season exists only with summer:"
+
+
+async def test_the_download_has_the_outdoor_temperature_and_its_day(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    outdoor(home, 12.3)
+    entry = await home.start(config(outdoor_temperature=SOURCE))
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert shown["outdoor_temperature"] == 12.3
+    assert shown["summer_day"] == home.runtime()._serialize()["summer_day"]
+    assert shown["summer_day"].keys() == {"day_start", "weighted", "covered", "at"}
 
 
 async def test_a_weather_entitys_temperature_attribute_is_read_and_fahrenheit_converted(
@@ -374,6 +391,122 @@ async def test_a_fault_in_the_summer_mode_stops_no_room(
     )
     await home.advance(freezer, SEC)
     assert trv.commands == [("set_hvac_mode", {"hvac_mode": "off"})]
+
+
+# --- the summer mode's own off, which is every room at once ---------------------------------------
+
+
+async def switched_off(home: FakeHome, freezer: FrozenDateTimeFactory) -> FakeThermostat:
+    """The heating on one room, which a warm spell has switched off."""
+    trv = await started(home, freezer)
+    await days(home, freezer, COLD, 2)
+    await days(home, freezer, WARM, 3)
+    assert who_set(home) == ("off", "summer")
+    trv.commands.clear()
+    return trv
+
+
+def who_set(home: FakeHome) -> tuple[str, str]:
+    state = home.state(MODE)
+    return state.state, state.attributes["set_by"]
+
+
+async def restarted(hass: HomeAssistant, home: FakeHome, applied: dict[str, Any]) -> None:
+    """Home Assistant starts again with ``applied``."""
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    home.write_applied(applied)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
+
+
+def raises(*_args: Any) -> None:
+    raise ZeroDivisionError
+
+
+BACK_ON = [("set_temperature", {"temperature": 21.0, "hvac_mode": "heat"})]
+
+
+@pytest.mark.parametrize("fails", ["judge", "to_dict", "owner_to_dict"])
+async def test_while_the_summer_mode_fails_its_off_stays_and_works_again_after_a_restart(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    fails: str,
+) -> None:
+    """No room is switched on or off by the failure, and nothing of whose ``off`` it is, is lost."""
+    trv = await switched_off(home, freezer)
+    with monkeypatch.context() as broken:
+        broken.setattr(SummerMode, fails, raises)
+        await days(home, freezer, WARM, 1)
+        assert any("summer" in name or "outdoor" in name for name in failing(home))
+        assert (who_set(home), trv.commands) == (("off", "summer"), [])
+        await hass.config_entries.async_unload(
+            hass.config_entries.async_entries(DOMAIN)[0].entry_id
+        )
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
+    assert (who_set(home), season(home)[0], trv.commands) == (("off", "summer"), "summer", [])
+    await to_day_start(home, freezer)
+    await days(home, freezer, COLD, 2)
+    assert (who_set(home), trv.commands) == (("auto", "summer"), BACK_ON)
+
+
+async def test_a_person_switches_the_heating_on_while_the_summer_mode_fails(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trv = await switched_off(home, freezer)
+    for name in ("judge", "to_dict", "owner_to_dict"):
+        monkeypatch.setattr(SummerMode, name, raises)
+    await days(home, freezer, WARM, 1)
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": MODE, "option": "auto"}, blocking=True
+    )
+    await home.advance(freezer, SEC)
+    assert (who_set(home), trv.commands) == (("auto", "hand"), BACK_ON)
+
+
+async def test_its_off_stays_over_a_restart(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await switched_off(home, freezer)
+    await restarted(hass, home, heating())
+    assert (who_set(home), season(home)[0], trv.commands) == (("off", "summer"), "summer", [])
+    await to_day_start(home, freezer)
+    await days(home, freezer, COLD, 2)
+    assert (who_set(home), trv.commands) == (("auto", "summer"), BACK_ON)
+
+
+@pytest.mark.parametrize("again", ["reload", "restart"])
+@pytest.mark.parametrize("gone", ["summer", "summer and its source"])
+async def test_without_its_block_its_off_ends_and_the_sensors_go(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    gone: str,
+    again: str,
+) -> None:
+    """Also when the block was taken out while Home Assistant was stopped, and once: a restart
+    after it changes nothing more."""
+    trv = await switched_off(home, freezer)
+    applied = heating(summer=None)
+    if gone != "summer":
+        del applied["outdoor_temperature"]
+    await (home.reload(applied) if again == "reload" else restarted(hass, home, applied))
+    await home.advance(freezer, SEC)
+    assert (who_set(home), trv.commands) == (("auto", "summer"), BACK_ON)
+    registry = er.async_get(hass)
+    there = [registry.async_get(entity) is not None for entity in (SEASON, OUTDOOR)]
+    assert there == [False, gone == "summer"]
+    trv.commands.clear()
+    await restarted(hass, home, applied)
+    await home.advance(freezer, SEC)
+    assert (home.state(MODE).state, trv.commands) == ("auto", [])
 
 
 # --- reload and restart ---------------------------------------------------------------------------

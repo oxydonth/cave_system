@@ -1554,95 +1554,119 @@ begins too late, and the radiator check may call the room slow, until they have 
 
 ## Adding a feature
 
-A feature of the heating is one class and one line. The presence, the outdoor temperature, the
-summer mode, the pre-heat, the insights, the window reminder and guess, holiday mode, the mould
-guard, the airing reminder and the sensor correction are built this way.
+A feature of the heating is one class and one line. All twenty are built this way, from the outdoor
+temperature to the sensor correction. The class says what the feature does in an evaluation (its
+hooks) and what else it needs (its declarations); the controller asks it for both.
 
-1. Write a class that implements `Feature` of `features.py` (or `OptionalFeature` for one that
-   exists while its block of `heating.yaml` does and keeps its figures across a reload), in
-   `builtin_features.py`, `home_features.py`, `room_features.py` or a module of its own. It sets
-   its `name`, as the log and the diagnostics name it, what it keeps in the state file (`key` for
-   a part of its own, `home_keys` for keys of `home`, `room_keys` for keys of a room's entry) and
-   overrides the hooks it needs:
+Read first what the feature meets: the table "What each feature touches" in
+[concept section 5.3](../../docs/concept.md), and the sections of the rows it names.
+
+1. **Its block of `heating.yaml`,** if it has one: a config class in the module of its rules, and in
+   `schema.py` its key in `_TOP_KEYS`, what checks it, with the blocks it needs, and its field of
+   `HeatingConfig`.
+2. **The class.** It implements `Feature` of `features.py`, or `OptionalFeature` when it exists
+   while its block does and keeps its figures across a reload. It stands in `builtin_features.py`,
+   `home_features.py`, `room_features.py` or a module of its own, with its rules in a module without
+   Home Assistant beside it. It sets its `name`, as the log and the diagnostics name it, and what it
+   keeps in the state file: `key` for a part of its own, `home_keys` for keys of `home`, `room_keys`
+   for keys of a room's entry. A stored part is restored once, when the feature first exists,
+   through the rule for stored state that cannot be read
+   ([concept section 11](../../docs/concept.md)).
+
+   It overrides the hooks it needs:
    - of the home: `configure` (from the applied file), `hears`, `heard` and `read` (the entities
      whose states it is told, a new state, and the state at a start or on a reload; each entity
-     guarded on its own), `next_moments` (what arms the timer),
-     `store` and `store_home` (the state file), `started`, `read_home` (first in an evaluation,
-     before the home's away is worked out), `before_rooms` and `after_rooms` (around the rooms'
-     decisions), `step_failed` and `step_ok`, `clock_stepped` (the server's clock was changed: move
-     each moment kept in memory with `ClockStep.ends` and `starts`, an end that can stay overdue
-     with `dues`, or with `until` when it is known how long it lasts), and `stopping`;
+     guarded on its own), `sensors` and `awaits_report` (the sensors it reads: a change of one is a
+     reason to evaluate, and each is judged by its device's reports as a room sensor is, concept
+     section 5.4), `next_moments` (what arms the timer), `store` and `store_home` (the state file),
+     `started`, `read_home` (first in an evaluation, before the home's away is worked out),
+     `before_rooms` and `after_rooms` (around the rooms' decisions), `step_failed` and `step_ok`,
+     `clock_stepped` (the server's clock was changed: move each moment kept in memory with
+     `ClockStep.ends` and `starts`, an end that can stay overdue with `dues`, or with `until` when
+     it is known how long it lasts), and `stopping`;
    - of one room: `room_configured` (the room is made, at the start or on reload),
      `room_preheat` (heat to comfort early), `room_decided` (what the room does),
      `room_target_offset` (what is added to the target sent), `room_hand_settled` (a change at a
      thermostat became the override, with what the dial shows and stands for),
      `room_moments` and `room_store`.
 
-   A stored part is restored once, when it first exists, through the rule for stored state that
-   cannot be read ([concept section 11](../../docs/concept.md)).
-
-   In the same class it declares what else it needs:
-   - `entities`: the home's entities it brings. A `DeclaredSwitch` is all a switch needs, beside
-     `is_on`, `attributes` and `turn`, which may refuse with an error for the person. When the file
-     no longer asks for an entity, it is removed; a feature without a block of its own says in
-     `wanted` when that is. A sensor also needs its class in `DECLARED_SENSORS` (`sensor.py`). An
-     entity whose adding fails stops nothing else: it is under `failing` as
-     `<feature>: adding <platform>.<key>` and tried again on the next reload;
+   And it declares:
+   - `entities`: the home's entities it brings. For a switch a `DeclaredSwitch` is all, beside the
+     methods `is_on`, `attributes` and `turn`; `turn` may refuse with an error for the person, before
+     it changes anything. An attribute that would fill the recorder stands in `unrecorded`. For a
+     sensor, a number, a date or a button it is a `DeclaredEntity`, whose class goes into the list
+     of its platform (`DECLARED_SENSORS`, `DECLARED_NUMBERS`, `DECLARED_DATES`,
+     `DECLARED_BUTTONS`). The entity exists while the file has the feature's block; a feature that
+     is no `OptionalFeature` says in `wanted` when that is;
    - `shows`: the keys of its part whose values the diagnostics download has. Every other key is
-     there with `**REDACTED**`, so ask of each whether it tells when somebody is home; `None`
-     leaves the whole part out. A class that does not say it fails `test_declared.py`. For keys
-     deeper inside, or entries other than its part, it overrides `download` and `reports`;
-   - `words`: the key in `texts.py` of its words in the repair notice about what keeps failing.
+     there with `**REDACTED**`, so ask of each whether it tells when somebody is home. `None` leaves
+     the whole part out. Keys deeper inside a shown one are named in `download`; entries other than
+     its part come from `reports`. There is no default: `test_declared.py` fails for a class that
+     does not say it. Its keys in `home` and in the rooms' entries are not covered by it: what is
+     left out of those stands in the lists of `diagnostics.py`;
+   - `words`: the key in `texts.py` of its name in the repair notice about what keeps failing.
 
    It sends with `HeatingRuntime.send`, which writes the state file first and gives each recipient
-   one message, and takes a message back with `HeatingRuntime.clear`.
-2. Add its class to the list in `HeatingRuntime.__init__` (`runtime.py`), which makes it with its
-   part of the state file. The order of the list is the order in
+   one message, and takes a message back with `HeatingRuntime.clear`. No line of the log names a
+   message, so an error of its own that it logs must not either.
+3. **Its line in the list** in `HeatingRuntime.__init__` (`runtime.py`), and its import there. The
+   controller makes the class with its part of the state file. The order of the list is the order in
    which the features are configured and stepped. One that reads what another says in the same
-   evaluation names that one in `after`, with the reason; `tests/cave_heating/test_features.py`
-   fails when the list does not respect it.
-3. Test it as `tests/cave_heating/test_features.py` tests a probe: that it takes part in every
-   hook, and that its error in each stops nothing. A new block of `heating.yaml` also goes into
-   the played home of `tests/cave_heating/record_home.py`. `test_record.py` compares what that home
-   did with the files in `record/`; `UPDATE_GOLDEN=1 uv run pytest
-   tests/cave_heating/test_record.py` writes them anew, and their diff shows what the change did to
-   the other features.
-4. Add its row to the table of the page "Extras" (`tools/features.py`), its name and sentence to
-   `tools/dashboard_texts.py`, and its keys to the classification there; `tests/tools/test_extras.py`
-   fails until each key is in a row or in the list of what is no option.
+   evaluation names that one in `after`, with the reason; `test_features.py` fails when the list
+   does not respect it. Only a feature that another one or a room's decision asks by name is made
+   before the list, as an attribute.
+4. **Its texts,** in both languages: the names of its entities and attributes in `translations/`,
+   its messages and its words in `texts.py`. `CAVE_WRITE_MESSAGES=1 uv run pytest
+   tests/docs/test_messages.py` then writes `docs/messages.md` anew.
+5. **The documents.** `tests/docs` fails until the concept has the block's keys (section 5.1), the
+   entities (section 5.2) and the feature's row in the table of section 5.3, `TITLES` of
+   `test_feature_table.py` has its name, and `SETS` of `test_later_callers.py` the message that can
+   wait for the daily summary (`later=True`).
+6. **Its tests.** Its rules are tested without Home Assistant, and what it does in the home as
+   `test_declared.py` does it with `DraughtFeature`, a made-up feature with a switch, a message and a
+   stored part. That its errors stop nothing is the controller's work and tested there with a probe
+   (`test_features.py`). Then give the home of `record_home.py` its block and write the record anew
+   (below).
+7. **The page "Extras" and the demo home:** its row in the table of `tools/features.py` and its keys
+   in the classification there, its name and sentence in `tools/dashboard_texts.py`, and its block in
+   `sim/demo/heating.yaml`; `tests/tools/test_extras.py` fails until each key is in a row or in the
+   list of what is no option. A switch that belongs on the dashboard gets its tile in
+   `tools/render_dashboard.py`. `UPDATE_GOLDEN=1 uv run pytest tests/tools/test_golden.py` writes
+   the pages of the tests anew.
 
-The controller calls every hook through one guarded helper, `HeatingRuntime.hook`, and a room's
-hooks through `HeatingRuntime.room_hook`, so that an error in one room leaves the feature's other
-rooms as they are. A hook that raises is logged once until it works again, shown under `failing` in
-the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of room <room>`), and replaced by its
-first-start value: for the next moments a retry after five minutes (so the timer comes back to the
-feature), for the state file the part or keys as written last (or as the file held them at the
-start), for `room_preheat` the plain schedule, for `room_target_offset` nothing added, for the
-others nothing. The timer, the state file, the other features and the start of the integration go
-on. A feature for which "nothing" would mean a colder room says so itself, as the presence does. A
-hook that fails at each try for ten minutes is told in the repair notice `feature_failing`, also one
-that could not take its configuration or an entity's state, or say what it listens to, and is not
-asked again (`LASTS` in `failing.py`). A new feature gets its words in `failing.py` (`WORDS`) and
-`texts.py`, or `tests/cave_heating/test_failing.py` fails.
+**The record** (`tests/cave_heating/record/`) has one line for each entity of a home with every
+feature and one for each key of the diagnostics download. `test_record.py` holds it to the code, so
+that an entity id that changed, an attribute that is recorded since then or a key that the download
+shows is seen in the pull request. `UPDATE_GOLDEN=1 uv run pytest
+tests/cave_heating/test_record.py` writes it anew. A new feature adds lines; a line that changes or
+goes needs a reason.
 
+**When a hook fails.** The controller calls every hook through one guarded helper,
+`HeatingRuntime.hook`, and a room's hooks through `HeatingRuntime.room_hook`, so that an error in
+one room leaves the feature's other rooms as they are. A hook that raises is logged once until it
+works again, shown under `failing` in the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of
+room <room>`), and replaced by its first-start value: for the next moments a retry after five
+minutes (so the timer comes back to the feature), for the state file the part or keys as written
+last (or as the file held them at the start), for `room_preheat` the plain schedule, for
+`room_target_offset` nothing added, for the others nothing. The timer, the state file, the other
+features and the start of the integration go on. A feature for which "nothing" would mean a colder
+room says so itself, as the presence does. A hook that fails at each try for ten minutes is told in
+the repair notice `feature_failing` with the feature's words, also one that could not take its
+configuration or an entity's state, or say what it listens to, and is not asked again (`LASTS` in
+`failing.py`). `failing` never names the entity a feature could not be told of; the log does.
+
+An entity whose adding fails stands there as `<feature>: adding <platform>.<key>` and is tried again
+on the next reload. When it cannot be said whether the file asks for an entity, it stays as it is.
 An entity that shows what a feature says is told after every evaluation on its own: one whose
 display raises keeps what it showed, is logged once and stands under `failing` as `what <entity>
-shows`. What a feature adds to a room's snapshot (rule V1: `climate.cave_<room>`, the temperature
-and the mould risk) goes through a hook in `runtime.py` (`mould_shown`, `correction_attributes`),
-because the three share it. `failing` never names the entity a feature could not be told of; the
-log does.
+shows`. `turn` alone is not guarded, because a refusal has to reach the person.
 
-A feature that reads sensors of its own gives them in `sensors()`: the controller evaluates when
-one changes and judges each by its device's reports as a room sensor is (concept section 5.4),
-and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
-reminder, work package 71, the first feature added this way). Work package 118 moves what the
-features need beside their hooks into their classes, one after the other: what one does not declare
-yet stands in `HOME_EXTRA_DOMAINS` and `wanted_home_extras` of `runtime.py`, in the lists of
-`diagnostics.py` and in `WORDS` of `failing.py`. A switch needs its declaration alone; a number, a
-date, a button or a sensor also has its class in the list of its platform (`DECLARED_NUMBERS`,
-`DECLARED_DATES`, `DECLARED_BUTTONS`, `DECLARED_SENSORS`). What is not behind the interface: the
-entities of the rooms, what a room's decision asks of the holiday mode and
-the mould guard, and the report of a stale outdoor sensor.
+**What is not behind the interface:** the entities of the rooms, which the platforms add; what a
+feature adds to a room's snapshot (rule V1: `climate.cave_<room>`, the temperature and the mould
+risk), which goes through a hook in `runtime.py` (`mould_shown`, `correction_attributes`), because
+the three share it; what a room's decision asks of the holiday mode, the mould guard and the
+presence; the notices about helpers the file names and Home Assistant lacks (`_sync_issues`); and
+the report of a stale outdoor sensor.
 
 ## Diagnostics
 

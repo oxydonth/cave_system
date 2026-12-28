@@ -1,363 +1,82 @@
-binary_sensor.cave_cellar_airing_damp
-  01 there | 20 - | 21 there; unique id: cellar_airing_damp; translation key: airing_damp; device: Cellar
-  name: 01 Airing brings damp in | 22 Lüften bringt Feuchte
-
-binary_sensor.cave_den_problem
-  unique id: den_problem; translation key: problem; name: Problem; device: Den
-
-binary_sensor.cave_den_window_open
-  unique id: den_window_open; translation key: window_pause; device: Den
-  name: 01 Window pause | 22 Fensterpause
-
-binary_sensor.cave_hall_problem
-  unique id: hall_problem; translation key: problem; name: Problem; device: Hall
-
-binary_sensor.cave_hall_window_open
-  unique id: hall_window_open; translation key: window_pause; device: Hall
-  name: 01 Window pause | 22 Fensterpause
-
-binary_sensor.cave_home_occupied
-  unique id: home_occupied; translation key: home_occupied; not recorded: presence
-  name: 01 Occupied | 22 Anwesend
-  device: 01 Home | 22 Zuhause
-
-binary_sensor.cave_kitchen_problem
-  unique id: kitchen_problem; translation key: problem; name: Problem; device: Kitchen
-
-binary_sensor.cave_kitchen_window_open
-  unique id: kitchen_window_open; translation key: window_pause; device: Kitchen
-  name: 01 Window pause | 22 Fensterpause
-
-binary_sensor.cave_study_problem
-  unique id: study_problem; translation key: problem; name: Problem; device: Study
-
-binary_sensor.cave_study_window_open
-  unique id: study_window_open; translation key: window_pause; device: Study
-  name: 01 Window pause | 22 Fensterpause
-
-button.cave_den_radiator_reset
-  01 there | 20 - | 21 there; unique id: den_radiator_reset; translation key: radiator_reset; device: Den
-  name: 01 This is the new normal | 22 So ist es jetzt normal
-
-button.cave_den_resume_schedule
-  unique id: den_resume_schedule; translation key: resume_schedule; device: Den
-  name: 01 Resume schedule | 22 Zeitplan fortsetzen
-
-button.cave_end_holiday
-  01 there | 20 - | 21 there; unique id: home_end_holiday; translation key: end_holiday
-  name: 01 End holiday | 22 Urlaub beenden
-  device: 01 Home | 22 Zuhause
-
-button.cave_hall_resume_schedule
-  unique id: hall_resume_schedule; translation key: resume_schedule; device: Hall
-  name: 01 Resume schedule | 22 Zeitplan fortsetzen
-
-button.cave_kitchen_radiator_reset
-  01 there | 20 - | 21 there; unique id: kitchen_radiator_reset; translation key: radiator_reset; device: Kitchen
-  name: 01 This is the new normal | 22 So ist es jetzt normal
-
-button.cave_kitchen_resume_schedule
-  unique id: kitchen_resume_schedule; translation key: resume_schedule; device: Kitchen
-  name: 01 Resume schedule | 22 Zeitplan fortsetzen
-
-button.cave_study_radiator_reset
-  01 there | 20 - | 21 there; unique id: study_radiator_reset; translation key: radiator_reset; device: Study
-  name: 01 This is the new normal | 22 So ist es jetzt normal
-
-button.cave_study_resume_schedule
-  unique id: study_resume_schedule; translation key: resume_schedule; device: Study
-  name: 01 Resume schedule | 22 Zeitplan fortsetzen
-
-climate.cave_den
-  unique id: den_climate; translation key: room; name: None; device: Den
-  06 the person's own name: Our den
-
-climate.cave_hall
-  unique id: hall_climate; translation key: room; name: None; device: Hall
-
-climate.cave_kitchen
-  unique id: kitchen_climate; translation key: room; name: None; device: Kitchen
-
-climate.cave_study
-  unique id: study_climate; translation key: room; name: None; device: Study
-
-datetime.cave_holiday_end
-  01 there | 20 - | 21 there; unique id: home_holiday_end; translation key: holiday_end
-  name: 01 Holiday end | 22 Urlaubsende
-  device: 01 Home | 22 Zuhause
-
-datetime.cave_holiday_start
-  01 there | 20 - | 21 there; unique id: home_holiday_start; translation key: holiday_start
-  name: 01 Holiday start | 22 Urlaubsbeginn
-  device: 01 Home | 22 Zuhause
-
-number.cave_away_temperature
-  unique id: home_away_temperature; translation key: away_temperature
-  name: 01 Away temperature | 22 Abwesenheitstemperatur
-  device: 01 Home | 22 Zuhause
-
-number.cave_den_comfort_temperature
-  unique id: den_comfort_temperature; translation key: comfort_temperature; device: Den
-  name: 01 Comfort temperature | 22 Komforttemperatur
-
-number.cave_den_eco_temperature
-  unique id: den_eco_temperature; translation key: eco_temperature; device: Den
-  name: 01 Eco temperature | 22 Absenktemperatur
-
-number.cave_hall_comfort_temperature
-  unique id: hall_comfort_temperature; translation key: comfort_temperature; device: Hall
-  name: 01 Comfort temperature | 22 Komforttemperatur
-
-number.cave_hall_eco_temperature
-  unique id: hall_eco_temperature; translation key: eco_temperature; device: Hall
-  name: 01 Eco temperature | 22 Absenktemperatur
-
-number.cave_holiday_temperature
-  01 there | 20 - | 21 there; unique id: home_holiday_temperature; translation key: holiday_temperature
-  name: 01 Holiday temperature | 22 Urlaubstemperatur
-  device: 01 Home | 22 Zuhause
-
-number.cave_holiday_warmup_lead
-  01 there | 20 - | 21 there; unique id: home_holiday_warmup_lead; translation key: holiday_warmup_lead
-  name: 01 Warm-up lead | 22 Aufheizvorlauf
-  device: 01 Home | 22 Zuhause
-
-number.cave_kitchen_comfort_temperature
-  unique id: kitchen_comfort_temperature; translation key: comfort_temperature; device: Kitchen
-  name: 01 Comfort temperature | 22 Komforttemperatur
-
-number.cave_kitchen_eco_temperature
-  unique id: kitchen_eco_temperature; translation key: eco_temperature; device: Kitchen
-  name: 01 Eco temperature | 22 Absenktemperatur
-
-number.cave_mould_protection_temperature
-  01 there | 20 - | 21 there; unique id: home_mould_protection_temperature;
-      translation key: mould_protection_temperature
-  name: 01 Mould protection temperature | 22 Schimmelschutz-Temperatur
-  device: 01 Home | 22 Zuhause
-
-number.cave_study_comfort_temperature
-  unique id: study_comfort_temperature; translation key: comfort_temperature; device: Study
-  name: 01 Comfort temperature | 22 Komforttemperatur
-
-number.cave_study_eco_temperature
-  unique id: study_eco_temperature; translation key: eco_temperature; device: Study
-  name: 01 Eco temperature | 22 Absenktemperatur
-
-select.cave_home_mode
-  unique id: home_mode; translation key: home_mode
-  name: 01 Mode | 22 Modus
-  device: 01 Home | 22 Zuhause
-
-sensor.cave_cellar_mould_risk
-  01 there | 20 - | 21 there; unique id: cellar_mould_risk; translation key: mould_risk; device: Cellar;
-      not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature
-  name: 01 Mould risk | 22 Schimmelgefahr
-
-sensor.cave_den_heat_call_time
-  01 there | 20 - | 21 there; unique id: den_heat_call_time; translation key: heat_call_time; device: Den;
-      not recorded: days
-  name: 01 Called for heat today | 22 Wärme angefordert heute
-
-sensor.cave_den_link_losses
-  unique id: den_link_losses; translation key: link_losses; device: Den; category: diagnostic
-  name: 01 Link losses | 22 Verbindungsabbrüche
-
-sensor.cave_den_mould_risk
-  01 there | 20 - | 21 there; unique id: den_mould_risk; translation key: mould_risk; device: Den;
-      not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature
-  name: 01 Mould risk | 22 Schimmelgefahr
-
-sensor.cave_den_preheat
-  01 there | 20 - | 21 there; unique id: den_preheat; translation key: preheat; device: Den;
-      not recorded: lead, minutes_per_kelvin, warmups
-  name: 01 Pre-heat | 22 Vorheizen
-
-sensor.cave_den_radiator
-  01 there | 20 - | 21 there; unique id: den_radiator; translation key: radiator; device: Den
-  name: 01 Radiator | 22 Heizkörper
-
-sensor.cave_den_reason
-  unique id: den_reason; translation key: reason; device: Den; not recorded: week
-  name: 01 Reason | 22 Grund
-
-sensor.cave_den_temperature
-  unique id: den_temperature; translation key: temperature; device: Den
-  name: 01 Temperature | 22 Temperatur
-
-sensor.cave_den_window_open_time
-  01 there | 20 - | 21 there; unique id: den_window_open_time; translation key: window_open_time; device: Den;
-      not recorded: days
-  name: 01 Windows open today | 22 Fenster offen heute
-
-sensor.cave_hall_heat_call_time
-  01 there | 20 - | 21 there; unique id: hall_heat_call_time; translation key: heat_call_time; device: Hall;
-      not recorded: days
-  name: 01 Called for heat today | 22 Wärme angefordert heute
-
-sensor.cave_hall_link_losses
-  unique id: hall_link_losses; translation key: link_losses; device: Hall; category: diagnostic
-  name: 01 Link losses | 22 Verbindungsabbrüche
-
-sensor.cave_hall_reason
-  unique id: hall_reason; translation key: reason; device: Hall; not recorded: week
-  name: 01 Reason | 22 Grund
-
-sensor.cave_hall_temperature
-  unique id: hall_temperature; translation key: temperature; device: Hall
-  name: 01 Temperature | 22 Temperatur
-
-sensor.cave_holiday
-  01 there | 20 - | 21 there; unique id: home_holiday; translation key: holiday
-  name: 01 Holiday | 22 Urlaub
-  device: 01 Home | 22 Zuhause
-
-sensor.cave_kitchen_heat_call_time
-  01 there | 20 - | 21 there; unique id: kitchen_heat_call_time; translation key: heat_call_time; device: Kitchen;
-      not recorded: days
-  name: 01 Called for heat today | 22 Wärme angefordert heute
-
-sensor.cave_kitchen_link_losses
-  unique id: kitchen_link_losses; translation key: link_losses; device: Kitchen; category: diagnostic
-  name: 01 Link losses | 22 Verbindungsabbrüche
-
-sensor.cave_kitchen_mould_risk
-  01 there | 20 - | 21 there; unique id: kitchen_mould_risk; translation key: mould_risk; device: Kitchen;
-      not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature
-  name: 01 Mould risk | 22 Schimmelgefahr
-
-sensor.cave_kitchen_preheat
-  01 there | 20 - | 21 there; unique id: kitchen_preheat; translation key: preheat; device: Kitchen;
-      not recorded: lead, minutes_per_kelvin, warmups
-  name: 01 Pre-heat | 22 Vorheizen
-
-sensor.cave_kitchen_radiator
-  01 there | 20 - | 21 there; unique id: kitchen_radiator; translation key: radiator; device: Kitchen
-  name: 01 Radiator | 22 Heizkörper
-
-sensor.cave_kitchen_reason
-  unique id: kitchen_reason; translation key: reason; device: Kitchen; not recorded: week
-  name: 01 Reason | 22 Grund
-
-sensor.cave_kitchen_temperature
-  unique id: kitchen_temperature; translation key: temperature; device: Kitchen
-  name: 01 Temperature | 22 Temperatur
-
-sensor.cave_open_windows
-  unique id: home_open_windows; translation key: open_windows; not recorded: rooms, watched
-  name: 01 Open windows | 22 Offene Fenster
-  device: 01 Home | 22 Zuhause
-
-sensor.cave_outdoor_temperature
-  01 there | 20 - | 21 there; unique id: home_outdoor_temperature; translation key: outdoor_temperature
-  name: 01 Outdoor temperature | 22 Außentemperatur
-  device: 01 Home | 22 Zuhause
-
-sensor.cave_season
-  01 there | 20 - | 21 there; unique id: home_season; translation key: season
-  name: 01 Season | 22 Jahreszeit
-  device: 01 Home | 22 Zuhause
-
-sensor.cave_study_heat_call_time
-  01 there | 20 - | 21 there; unique id: study_heat_call_time; translation key: heat_call_time; device: Study;
-      not recorded: days
-  name: 01 Called for heat today | 22 Wärme angefordert heute
-
-sensor.cave_study_link_losses
-  unique id: study_link_losses; translation key: link_losses; device: Study; category: diagnostic
-  name: 01 Link losses | 22 Verbindungsabbrüche
-
-sensor.cave_study_mould_risk
-  01 there | 20 - | 21 there; unique id: study_mould_risk; translation key: mould_risk; device: Study;
-      not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature
-  name: 01 Mould risk | 22 Schimmelgefahr
-
-sensor.cave_study_preheat
-  01 there | 20 - | 21 there; unique id: study_preheat; translation key: preheat; device: Study;
-      not recorded: lead, minutes_per_kelvin, warmups
-  name: 01 Pre-heat | 22 Vorheizen
-
-sensor.cave_study_radiator
-  01 there | 20 - | 21 there; unique id: study_radiator; translation key: radiator; device: Study
-  name: 01 Radiator | 22 Heizkörper
-
-sensor.cave_study_reason
-  unique id: study_reason; translation key: reason; device: Study; not recorded: week
-  name: 01 Reason | 22 Grund
-
-sensor.cave_study_temperature
-  unique id: study_temperature; translation key: temperature; device: Study
-  name: 01 Temperature | 22 Temperatur
-
-sensor.cave_study_window_open_time
-  01 there | 20 - | 21 there; unique id: study_window_open_time; translation key: window_open_time; device: Study;
-      not recorded: days
-  name: 01 Windows open today | 22 Fenster offen heute
-
-sensor.cave_watched_rooms
-  01 there | 20 - | 21 there; unique id: home_watched_rooms; translation key: watched_rooms; not recorded: rooms
-  name: 01 Rooms without a thermostat | 22 Räume ohne Thermostat
-  device: 01 Home | 22 Zuhause
-
-switch.cave_airing_reminder
-  01 there | 20 - | 21 there; unique id: home_airing_reminder; translation key: airing_reminder
-  name: 01 Airing reminder | 22 Lüftungs-Erinnerung
-  device: 01 Home | 22 Zuhause
-
-switch.cave_day_off_today
-  01 there | 20 - | 21 there; unique id: home_day_off_today; translation key: day_off_today;
-      not recorded: follows_sunday, public_holiday
-  name: 01 Day off today | 22 Heute frei
-  device: 01 Home | 22 Zuhause
-
-switch.cave_day_off_tomorrow
-  01 there | 20 - | 21 there; unique id: home_day_off_tomorrow; translation key: day_off_tomorrow;
-      not recorded: follows_sunday, public_holiday
-  name: 01 Day off tomorrow | 22 Morgen frei
-  device: 01 Home | 22 Zuhause
-
-switch.cave_dry_air
-  01 there | 20 - | 21 there; unique id: home_dry_air; translation key: dry_air
-  06 the person's own name: Humidifier
-  name: 01 Dry air | 22 Hinweis bei trockener Luft
-  device: 01 Home | 22 Zuhause
-
-switch.cave_holiday
-  01 there | 20 - | 21 there; unique id: home_holiday; translation key: holiday
-  name: 01 Holiday | 22 Urlaub
-  device: 01 Home | 22 Zuhause
-
-switch.cave_holiday_warmup
-  01 there | 20 - | 21 there; unique id: home_holiday_warmup; translation key: holiday_warmup
-  name: 01 Warm-up before the return | 22 Aufheizen vor der Rückkehr
-  device: 01 Home | 22 Zuhause
-
-switch.cave_leaving_note
-  01 there | 20 - | 21 there; unique id: home_leaving_note; translation key: leaving_note; not recorded: last
-  name: 01 Note: open or on | 22 Hinweis: offen oder an
-  device: 01 Home | 22 Zuhause
-
-switch.cave_mould_protection
-  01 there | 20 - | 21 there; unique id: home_mould_protection; translation key: mould_protection
-  name: 01 Mould protection | 22 Schimmelschutz
-  device: 01 Home | 22 Zuhause
-
-switch.cave_on_our_way
-  01 there | 20 - | 21 there; unique id: home_on_our_way; translation key: on_our_way
-  name: 01 On our way | 22 Wir sind unterwegs
-  device: 01 Home | 22 Zuhause
-
-switch.cave_preheat
-  01 there | 20 - | 21 there; unique id: home_preheat; translation key: preheat
-  name: 01 Pre-heat | 22 Vorheizen
-  device: 01 Home | 22 Zuhause
-
-switch.cave_summer_hints
-  01 there | 20 - | 21 there; unique id: home_summer_hints; translation key: summer_hints
-  name: 01 Summer hints | 22 Sommerhinweise
-  device: 01 Home | 22 Zuhause
-
-switch.cave_window_reminder
-  01 there | 20 - | 21 there; unique id: home_window_reminder; translation key: window_reminder
-  name: 01 Window reminder | 22 Fenster-Erinnerung
-  device: 01 Home | 22 Zuhause
+binary_sensor.cave_cellar_airing_damp: cellar_airing_damp; airing_damp; with watched_rooms
+binary_sensor.cave_den_problem: den_problem; problem
+binary_sensor.cave_den_window_open: den_window_open; window_pause
+binary_sensor.cave_hall_problem: hall_problem; problem
+binary_sensor.cave_hall_window_open: hall_window_open; window_pause
+binary_sensor.cave_home_occupied: home_occupied; home_occupied; not recorded: presence
+binary_sensor.cave_kitchen_problem: kitchen_problem; problem
+binary_sensor.cave_kitchen_window_open: kitchen_window_open; window_pause
+binary_sensor.cave_study_problem: study_problem; problem
+binary_sensor.cave_study_window_open: study_window_open; window_pause
+button.cave_den_radiator_reset: den_radiator_reset; radiator_reset; with radiator_check
+button.cave_den_resume_schedule: den_resume_schedule; resume_schedule
+button.cave_end_holiday: home_end_holiday; end_holiday; with holiday
+button.cave_hall_resume_schedule: hall_resume_schedule; resume_schedule
+button.cave_kitchen_radiator_reset: kitchen_radiator_reset; radiator_reset; with radiator_check
+button.cave_kitchen_resume_schedule: kitchen_resume_schedule; resume_schedule
+button.cave_study_radiator_reset: study_radiator_reset; radiator_reset; with radiator_check
+button.cave_study_resume_schedule: study_resume_schedule; resume_schedule
+climate.cave_den: den_climate; room
+climate.cave_hall: hall_climate; room
+climate.cave_kitchen: kitchen_climate; room
+climate.cave_study: study_climate; room
+datetime.cave_holiday_end: home_holiday_end; holiday_end; with holiday
+datetime.cave_holiday_start: home_holiday_start; holiday_start; with holiday
+number.cave_away_temperature: home_away_temperature; away_temperature
+number.cave_den_comfort_temperature: den_comfort_temperature; comfort_temperature
+number.cave_den_eco_temperature: den_eco_temperature; eco_temperature
+number.cave_hall_comfort_temperature: hall_comfort_temperature; comfort_temperature
+number.cave_hall_eco_temperature: hall_eco_temperature; eco_temperature
+number.cave_holiday_temperature: home_holiday_temperature; holiday_temperature; with holiday
+number.cave_holiday_warmup_lead: home_holiday_warmup_lead; holiday_warmup_lead; with holiday
+number.cave_kitchen_comfort_temperature: kitchen_comfort_temperature; comfort_temperature
+number.cave_kitchen_eco_temperature: kitchen_eco_temperature; eco_temperature
+number.cave_mould_protection_temperature: home_mould_protection_temperature; mould_protection_temperature; with mould
+number.cave_study_comfort_temperature: study_comfort_temperature; comfort_temperature
+number.cave_study_eco_temperature: study_eco_temperature; eco_temperature
+select.cave_home_mode: home_mode; home_mode
+sensor.cave_cellar_mould_risk: cellar_mould_risk; mould_risk; not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature; with more than one block
+sensor.cave_den_heat_call_time: den_heat_call_time; heat_call_time; not recorded: days; with insights
+sensor.cave_den_link_losses: den_link_losses; link_losses; diagnostic
+sensor.cave_den_mould_risk: den_mould_risk; mould_risk; not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature; with mould
+sensor.cave_den_preheat: den_preheat; preheat; not recorded: lead, minutes_per_kelvin, warmups; with preheat
+sensor.cave_den_radiator: den_radiator; radiator; with radiator_check
+sensor.cave_den_reason: den_reason; reason; not recorded: week
+sensor.cave_den_temperature: den_temperature; temperature
+sensor.cave_den_window_open_time: den_window_open_time; window_open_time; not recorded: days; with insights
+sensor.cave_hall_heat_call_time: hall_heat_call_time; heat_call_time; not recorded: days; with insights
+sensor.cave_hall_link_losses: hall_link_losses; link_losses; diagnostic
+sensor.cave_hall_reason: hall_reason; reason; not recorded: week
+sensor.cave_hall_temperature: hall_temperature; temperature
+sensor.cave_holiday: home_holiday; holiday; with holiday
+sensor.cave_kitchen_heat_call_time: kitchen_heat_call_time; heat_call_time; not recorded: days; with insights
+sensor.cave_kitchen_link_losses: kitchen_link_losses; link_losses; diagnostic
+sensor.cave_kitchen_mould_risk: kitchen_mould_risk; mould_risk; not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature; with mould
+sensor.cave_kitchen_preheat: kitchen_preheat; preheat; not recorded: lead, minutes_per_kelvin, warmups; with preheat
+sensor.cave_kitchen_radiator: kitchen_radiator; radiator; with radiator_check
+sensor.cave_kitchen_reason: kitchen_reason; reason; not recorded: week
+sensor.cave_kitchen_temperature: kitchen_temperature; temperature
+sensor.cave_open_windows: home_open_windows; open_windows; not recorded: rooms, watched
+sensor.cave_outdoor_temperature: home_outdoor_temperature; outdoor_temperature; with outdoor_temperature
+sensor.cave_season: home_season; season; with summer
+sensor.cave_study_heat_call_time: study_heat_call_time; heat_call_time; not recorded: days; with insights
+sensor.cave_study_link_losses: study_link_losses; link_losses; diagnostic
+sensor.cave_study_mould_risk: study_mould_risk; mould_risk; not recorded: dew_point, humidity, outdoor, surface_humidity, surface_temperature, temperature; with mould
+sensor.cave_study_preheat: study_preheat; preheat; not recorded: lead, minutes_per_kelvin, warmups; with preheat
+sensor.cave_study_radiator: study_radiator; radiator; with radiator_check
+sensor.cave_study_reason: study_reason; reason; not recorded: week
+sensor.cave_study_temperature: study_temperature; temperature
+sensor.cave_study_window_open_time: study_window_open_time; window_open_time; not recorded: days; with more than one block
+sensor.cave_watched_rooms: home_watched_rooms; watched_rooms; not recorded: rooms; with watched_rooms
+switch.cave_airing_reminder: home_airing_reminder; airing_reminder; with airing_reminder
+switch.cave_day_off_today: home_day_off_today; day_off_today; not recorded: follows_sunday, public_holiday; with days_off
+switch.cave_day_off_tomorrow: home_day_off_tomorrow; day_off_tomorrow; not recorded: follows_sunday, public_holiday; with days_off
+switch.cave_dry_air: home_dry_air; dry_air; with dry_air
+switch.cave_holiday: home_holiday; holiday; with holiday
+switch.cave_holiday_warmup: home_holiday_warmup; holiday_warmup; with holiday
+switch.cave_leaving_note: home_leaving_note; leaving_note; not recorded: last; with leaving_note
+switch.cave_mould_protection: home_mould_protection; mould_protection; with mould
+switch.cave_on_our_way: home_on_our_way; on_our_way; with presence
+switch.cave_preheat: home_preheat; preheat; with preheat
+switch.cave_summer_hints: home_summer_hints; summer_hints; with summer_hints
+switch.cave_window_reminder: home_window_reminder; window_reminder; with window_reminder
