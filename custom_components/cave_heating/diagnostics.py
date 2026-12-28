@@ -50,13 +50,13 @@ versions.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
 
 from .days_off import KEY as DAYS_OFF
+from .features import LEFT_OUT, without, without_anywhere
 from .preheat import Result
 
 if TYPE_CHECKING:
@@ -152,36 +152,10 @@ _WARMUP_LISTS = ("warmups", "samples")
 _WARMUP_RUNNING = "running"
 
 
-def _redact(data: Any, keys: Iterable[str]) -> Any:
-    """``data`` with the value of every key of ``keys`` replaced, at any depth, whatever it is.
-
-    Home Assistant's own ``async_redact_data`` keeps ``None`` and an empty string as they are;
-    this replaces None and empty values as well, so that a left-out value reads the same whatever
-    it holds.
-    """
-    keys = frozenset(keys)
-    if isinstance(data, Mapping):
-        return {
-            key: REDACTED if key in keys else _redact(value, keys) for key, value in data.items()
-        }
-    if isinstance(data, list):
-        return [_redact(item, keys) for item in data]
-    return data
-
-
-def _only(data: Any, keys: Iterable[str]) -> Any:
-    """``data`` with the value of every key of ``keys`` at its own level replaced; a value that
-    is not a mapping, ``None`` for a part not configured, stays as it is."""
-    if not isinstance(data, Mapping):
-        return data
-    keys = frozenset(keys)
-    return {key: REDACTED if key in keys else value for key, value in data.items()}
-
-
 def _warmup(data: Any) -> Any:
     """A warm-up without ``WARMUP_REDACT``, with ``WARMUP_FLAGS_SHOWN`` alone among its flags,
     whether it reached its level, and with a result other than ``WARMUP_RESULTS_SHOWN`` replaced."""
-    shown = _only(data, WARMUP_REDACT)
+    shown = without(data, WARMUP_REDACT)
     if not isinstance(shown, dict):
         return shown
     if isinstance(shown.get("flags"), list):
@@ -189,7 +163,7 @@ def _warmup(data: Any) -> Any:
     if "reached" in shown:
         shown["reached"] = shown["reached"] is not None
     if shown.get("result") is not None and shown["result"] not in WARMUP_RESULTS_SHOWN:
-        shown["result"] = REDACTED
+        shown["result"] = LEFT_OUT
     return shown
 
 
@@ -201,31 +175,31 @@ def _preheat(data: Any, days_off: bool) -> Any:
         if not isinstance(room, Mapping):
             rooms[room_id] = room
             continue
-        shown = _only(room, PREHEAT_ROOM_REDACT)
+        shown = without(room, PREHEAT_ROOM_REDACT)
         for key, keys in (
             *((key, NO_HEAT_REDACT) for key in _NO_HEAT_TIMES),
             ("run", RUN_REDACT),
         ):
             if key in shown:
-                shown[key] = _only(shown[key], keys)
+                shown[key] = without(shown[key], keys)
         if days_off:
-            shown = _only(shown, DAYS_OFF_ROOM_REDACT)
+            shown = without(shown, DAYS_OFF_ROOM_REDACT)
             if "run" in shown:
-                shown["run"] = _only(shown["run"], DAYS_OFF_RUN_REDACT)
+                shown["run"] = without(shown["run"], DAYS_OFF_RUN_REDACT)
         for key in _WARMUP_LISTS:
             if isinstance(shown.get(key), list):
                 shown[key] = [_warmup(warmup) for warmup in shown[key]]
         if _WARMUP_RUNNING in shown:
             shown[_WARMUP_RUNNING] = _warmup(shown[_WARMUP_RUNNING])
         rooms[room_id] = shown
-    return {**_only(data, PREHEAT_REDACT), "rooms": rooms}
+    return {**without(data, PREHEAT_REDACT), "rooms": rooms}
 
 
 def _thermostat(data: Any) -> Any:
     """A thermostat without the targets sent to it (``THERMOSTAT_REDACT``, ``WANT_REDACT``)."""
-    shown = _only(data, THERMOSTAT_REDACT)
+    shown = without(data, THERMOSTAT_REDACT)
     if isinstance(shown, dict) and "want" in shown:
-        shown["want"] = _only(shown["want"], WANT_REDACT)
+        shown["want"] = without(shown["want"], WANT_REDACT)
     return shown
 
 
@@ -236,13 +210,13 @@ def redacted(
     ``TO_REDACT`` goes over all of it first. ``own`` are the entries of the features that say
     themselves what is seen of them, each with the function that does; the lists above are for
     the others."""
-    result: dict[str, Any] = _redact(data, TO_REDACT)
+    result: dict[str, Any] = without_anywhere(data, TO_REDACT)
     for name, shown in (own or {}).items():
         result[name] = shown(result[name])
     if "home" in result:
-        result["home"] = _only(result["home"], HOME_REDACT)
+        result["home"] = without(result["home"], HOME_REDACT)
     if isinstance(result.get("holiday"), Mapping):
-        result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
+        result["holiday"] = without_anywhere(result["holiday"], HOLIDAY_REDACT)
     if "preheat" in result:
         result["preheat"] = _preheat(result["preheat"], DAYS_OFF in result)
     rooms = result.get("rooms")
@@ -255,9 +229,9 @@ def redacted(
                 ("sensor_correction", CORRECTION_REDACT),
             ):
                 if key in room:
-                    room[key] = _only(room[key], keys)
+                    room[key] = without(room[key], keys)
             if isinstance(room.get("state"), Mapping) and "hand" in room["state"]:
-                hand = _only(room["state"]["hand"], HAND_REDACT)
+                hand = without(room["state"]["hand"], HAND_REDACT)
                 room["state"] = {**room["state"], "hand": hand}
             if isinstance(room.get("thermostats"), Mapping):
                 room["thermostats"] = {

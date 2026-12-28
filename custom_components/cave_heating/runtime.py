@@ -122,7 +122,7 @@ from .failing import (
     Failing,
     told,
 )
-from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature
+from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature, refused
 from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import EARLIEST, Holiday, Phase, Refused
@@ -292,11 +292,6 @@ FORECAST_TIMEOUT: Final = 10.0
 # A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
 # written or read before (``_part``).
 _ABSENT: Final = object()
-
-
-def _refused(key: str) -> ServiceValidationError:
-    """A refusal on the dashboard, in the words of ``key``."""
-    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
 
 
 def _none() -> None:
@@ -2424,12 +2419,12 @@ class HeatingRuntime:
             way.cancel()
         elif not way.running(now):
             if self.home_mode is HomeMode.OFF:
-                raise _refused("on_our_way_heating_off")
+                raise refused("on_our_way_heating_off")
             if self.guest_on:
-                raise _refused("refused_guest_mode")
+                raise refused("refused_guest_mode")
             holidays = self._on_our_way.holidays(now)
             if not holidays and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
-                raise _refused("on_our_way_not_set_back")
+                raise refused("on_our_way_not_set_back")
             way.press(now, self._on_our_way.last(), holidays)
         self._evaluate()
 
@@ -3647,7 +3642,7 @@ class HeatingRuntime:
         summer mode until the season changes (S6).
         """
         if mode is HomeMode.AWAY and self.guest_on:  # G5
-            raise _refused("refused_guest_mode")
+            raise refused("refused_guest_mode")
         if mode is not HomeMode.AUTO and (way := self.on_our_way) is not None:
             way.cancel()  # Z7: nobody is on the way any more
         self.summer.on_hand(mode)

@@ -65,8 +65,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from homeassistant.const import Platform
+from homeassistant.exceptions import ServiceValidationError
 
 from .clock_step import ClockStep
+from .const import DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.core import State
@@ -91,6 +93,42 @@ def named(entry: Any, keys: Collection[str]) -> Any:
     if not isinstance(entry, Mapping):
         return LEFT_OUT
     return {key: value if key in keys else LEFT_OUT for key, value in entry.items()}
+
+
+def without(data: Any, keys: Iterable[str]) -> Any:
+    """``data`` with the value of every key of ``keys`` at its own level left out; a value that
+    is not a mapping, ``None`` for a part not configured, stays as it is."""
+    if not isinstance(data, Mapping):
+        return data
+    keys = frozenset(keys)
+    return {key: LEFT_OUT if key in keys else value for key, value in data.items()}
+
+
+def without_anywhere(data: Any, keys: Iterable[str]) -> Any:
+    """``data`` with the value of every key of ``keys`` left out, at any depth, whatever it is.
+
+    Home Assistant's own ``async_redact_data`` keeps ``None`` and an empty string as they are;
+    this replaces None and empty values as well, so that a left-out value reads the same whatever
+    it holds.
+    """
+    keys = frozenset(keys)
+    if isinstance(data, Mapping):
+        return {
+            key: LEFT_OUT if key in keys else without_anywhere(value, keys)
+            for key, value in data.items()
+        }
+    if isinstance(data, list):
+        return [without_anywhere(item, keys) for item in data]
+    return data
+
+
+def refused(key: str, **placeholders: str) -> ServiceValidationError:
+    """A refusal on the dashboard, in the words of ``key``."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders=placeholders or None,
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
