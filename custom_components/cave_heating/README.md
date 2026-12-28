@@ -1631,7 +1631,8 @@ Read first what the feature meets: the table "What each feature touches" in
    in the classification there, its name and sentence in `tools/dashboard_texts.py`, and its block in
    `sim/demo/heating.yaml`; `tests/tools/test_extras.py` fails until each key is in a row or in the
    list of what is no option. A switch that belongs on the dashboard gets its tile in
-   `tools/render_dashboard.py`.
+   `tools/render_dashboard.py`. `UPDATE_GOLDEN=1 uv run pytest tests/tools/test_golden.py` writes
+   the pages of the tests anew.
 
 **The record** (`tests/cave_heating/record/`) is what a played home with every feature did.
 `test_record.py` compares it with what the home does now, and its diff shows what a change did to
