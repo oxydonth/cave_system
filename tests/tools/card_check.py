@@ -115,6 +115,9 @@ ESC = (
     "const esc = s => String(s).replace(/[&<>\"']/g, c => ({"
     '"&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;"}[c]));'
 )
+#: The wall card's one table that is looked up where it stands, by a machine's state. A table
+#: without a name could be any, so this exact text is taken out, once.
+MACHINE_CLASS = '{running: "run", done: "on", stopped: "warn", idle: "off"}[s.state]'
 #: What no look may name, in code or in a string: the ways to a service and to the list of what
 #: may be switched, what takes a tap or a drag to them or makes one, and what Home Assistant gives
 #: the card; and what a look has no use for, by which it could listen or press by itself, write
@@ -322,7 +325,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("spans", "i"),
             ("this._h.states", "e"),
             ("sum", "k"),
-            ("}", "s.state"),
         }
     ),
     MONTH_CARD: frozenset(
@@ -847,6 +849,8 @@ def problems(name: str, text: str) -> list[str]:
     if len(text.splitlines()) > lines_at_most or len(text.encode()) > bytes_at_most:
         found.append(f"{name}: larger than {lines_at_most} lines or {bytes_at_most} bytes")
     text = text.replace(ESC, "", 1)
+    if name == "cave-wall-card.js":
+        text = text.replace(MACHINE_CLASS, "machineClass", 1)  # a name: what follows it counts
     if name in LOOKS:
         return found + _look(name, text)
     if name == MONTH_CARD:

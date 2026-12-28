@@ -7,7 +7,8 @@ made from. ``render`` writes one key in one language.
 everywhere (the terminal, the journal, the record of the last update and check, ``cave status``)
 and can still be written in the other language when it is sent (``notify``). A value may itself be
 a ``Text``; a plain string (a name, a path, the text of an exception, the last lines of a command)
-is quoted as it is.
+is quoted as it is, except where ``render`` is given a rule for it: ``notify`` has one for the
+notification in Home Assistant and one for a phone.
 
 Adding ``+`` or an f-string to a ``Text`` gives a plain string, whose translation is lost: put the
 pieces together with ``join`` or give them a key of their own. ``notify`` takes a ``Text`` only,
@@ -1979,8 +1980,18 @@ UNKNOWN = frozenset({""})
 """The keys of a message, or a part of one, that was not made of this table alone."""
 
 
+Quote = Callable[[str, bool], str]
+"""How a message shows a plain string in it; ``True`` for one between backticks."""
+
+
+def as_it_is(text: str, code: bool = False) -> str:
+    """The terminal, the journal and every record."""
+    return text
+
+
 class Text(str):
-    """A message: the string is its English text, ``render`` writes it in any language.
+    """A message: the string is its English text, ``render`` writes it in any language, with
+    every plain string in it as ``quote`` shows it.
 
     ``keys`` are the keys it is made of, those of its values and parts included (``msg``,
     ``join``); ``UNKNOWN`` stands for anything else, so that ``notify`` never takes a message for
@@ -1988,17 +1999,17 @@ class Text(str):
 
     Copying or storing it gives a plain string."""
 
-    _write: Callable[[str], str]
+    _write: Callable[[str, Quote], str]
     keys: frozenset[str]
 
-    def __new__(cls, write: Callable[[str], str], keys: frozenset[str] = UNKNOWN) -> Text:
-        self = super().__new__(cls, write(ENGLISH))
+    def __new__(cls, write: Callable[[str, Quote], str], keys: frozenset[str] = UNKNOWN) -> Text:
+        self = super().__new__(cls, write(ENGLISH, as_it_is))
         self._write = write
         self.keys = keys
         return self
 
-    def render(self, language: str) -> str:
-        return self._write(language)
+    def render(self, language: str, quote: Quote = as_it_is) -> str:
+        return self._write(language, quote)
 
     def __reduce__(self) -> tuple[type[str], tuple[str]]:
         return str, (str.__str__(self),)
@@ -2012,35 +2023,37 @@ def _plain(value: object) -> str:
         return "?"
 
 
-def _written(value: object, language: str, spec: str) -> str:
+def _written(value: object, language: str, spec: str, quote: Quote, code: bool = False) -> str:
     """A value as ``language`` writes it: a ``Text`` in that language, a number with that
-    language's decimal sign, anything else as it is. Never raises, whatever the value is: a
-    message about a failure must not fail itself (``render``)."""
+    language's decimal sign, anything else as ``quote`` shows it. Never raises, whatever the
+    value is: a message about a failure must not fail itself (``render``)."""
     try:
         if isinstance(value, Text):
-            return str(value.render(language))
+            return str(value.render(language, quote))
         written = format(value, spec)
     except Exception:
-        return _plain(value)
+        return quote(_plain(value), code)
     if language == GERMAN and isinstance(value, float):
         return written.replace(".", ",")
-    return written
+    return written if isinstance(value, int | float) else quote(written, code)
 
 
-def render(key: str, language: str, values: Mapping[str, object]) -> str:
+def render(key: str, language: str, values: Mapping[str, object], quote: Quote = as_it_is) -> str:
     """The message ``key`` in ``language``. Never raises: an unknown language, or one the key
     lacks, gives the English text; a value that is missing leaves its place empty; an unknown key
     gives the key and the values."""
     texts = TEXTS.get(key)
     if texts is None:
-        return " ".join([key, *(_written(value, language, "") for value in values.values())])
+        return " ".join([key, *(_written(v, language, "", quote) for v in values.values())])
     parts: list[str] = []
+    code = False
     for literal, name, spec, _ in Formatter().parse(texts.get(language) or texts[ENGLISH]):
         # A German sentence that ends in a quoted one does not get a second full stop.
         doubled = language == GERMAN and parts and parts[-1].endswith(".") and literal[:1] == "."
         parts.append(literal[1:] if doubled else literal)
+        code ^= literal.count("`") % 2 == 1
         if name is not None and name in values:
-            parts.append(_written(values[name], language, spec or ""))
+            parts.append(_written(values[name], language, spec or "", quote, code))
     return "".join(parts)
 
 
@@ -2051,26 +2064,28 @@ def word(prefix: str, raw: str) -> Text:
     written = _plain(raw)
     key = f"{prefix}.{written}"
     return Text(
-        lambda language: (
-            written if language == ENGLISH or key not in TEXTS else render(key, language, {})
+        lambda language, quote: (
+            quote(written, False)
+            if language == ENGLISH or key not in TEXTS
+            else render(key, language, {})
         )
     )
 
 
 def quoted(text: object) -> Text:
     """Output of git, Docker, the system or a validator, or a name: the same in every language."""
-    return Text(lambda language: _plain(text))
+    return Text(lambda language, quote: quote(_plain(text), False))
 
 
 def english_only(text: str) -> Text:
     """``text`` in English, nothing in another language: a note that has no translation."""
-    return Text(lambda language: text if language == ENGLISH else "")
+    return Text(lambda language, quote: quote(text, False) if language == ENGLISH else "")
 
 
 def msg(key: str, /, **values: object) -> Text:
     """The message ``key`` with ``values``."""
     keys = frozenset({key}).union(*(v.keys for v in values.values() if isinstance(v, Text)))
-    return Text(lambda language: render(key, language, values), keys)
+    return Text(lambda language, quote: render(key, language, values, quote), keys)
 
 
 def join(parts: Iterable[str], separator: str = "") -> Text:
@@ -2083,7 +2098,9 @@ def join(parts: Iterable[str], separator: str = "") -> Text:
         elif any(character.isalnum() for character in _plain(part)):  # not only punctuation
             keys |= UNKNOWN
     return Text(
-        lambda language: separator.join(_written(part, language, "") for part in held),
+        lambda language, quote: separator.join(
+            _written(part, language, "", quote) for part in held
+        ),
         frozenset(keys),
     )
 
@@ -2093,13 +2110,13 @@ def when(value: object) -> Text:
     English, as ``22.12.2026, 14:03 UTC`` in German; anything else as it is."""
     raw = _plain(value)
 
-    def write(language: str) -> str:
+    def write(language: str, quote: Quote) -> str:
         if language != GERMAN:
-            return raw
+            return quote(raw, False)
         try:
             moment = datetime.datetime.fromisoformat(raw.removesuffix(" UTC"))
         except ValueError:
-            return raw
+            return quote(raw, False)
         if moment.tzinfo is not None:
             moment = moment.astimezone(datetime.UTC)
         return f"{moment:%d.%m.%Y, %H:%M} UTC"

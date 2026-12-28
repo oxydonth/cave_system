@@ -20,6 +20,7 @@ UPDATE_WAIT = 600.0
 the recovery runs once."""
 MARKER_NOTICE = 5.0
 """Seconds after which a command that waits says so."""
+MARKER_WAITING = b"cave: another command changes the release; waiting for it ...\n"
 
 
 def _git(root: str, *args: str, stdin: bytes = b"") -> bytes:
@@ -39,6 +40,7 @@ def _git(root: str, *args: str, stdin: bytes = b"") -> bytes:
 def _claim(marker: str) -> int:
     """The marker, open and locked, when it was left by a checkout that was cut off; else -1.
     The process that changes the release holds the lock as long as it lives."""
+    import contextlib
     import fcntl
     import os
     import time
@@ -59,7 +61,10 @@ def _claim(marker: str) -> int:
         except BlockingIOError:
             if not told and time.monotonic() - begun >= MARKER_NOTICE:
                 told = True
-                sys.stderr.write("cave: another command changes the release; waiting for it ...\n")
+                # When nobody reads it any more, that is no reason to end. Not through sys.stderr,
+                # which keeps what it could not write and fails again at the end.
+                with contextlib.suppress(OSError):
+                    os.write(2, MARKER_WAITING)
             time.sleep(0.1)
         os.close(fd)
     return -1

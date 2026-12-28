@@ -24,6 +24,10 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
+from custom_components.cave_batteries.runtime import Battery
+from custom_components.cave_batteries.schema import BatteryType
+from tests.packages.helpers import read_as
+
 ZONE = ZoneInfo("Europe/Berlin")
 START = datetime(2030, 1, 1, 12, 0, tzinfo=ZONE)
 SUMMARY = "sensor.cave_batteries"
@@ -166,6 +170,40 @@ async def test_several_due_together_make_one_message_in_german(home: Home) -> No
     assert state.state == "2"
     assert state.attributes["to_buy"] == [{"type": "CR2032", "count": 2}]
     assert state.attributes["without_type"] == ["shed_door_battery"]
+
+
+async def test_a_name_is_shown_as_plain_text(home: Home) -> None:
+    """Escaped in the UI, which reads Markdown, and without the signs of HTML on a phone."""
+    await home.start(CONFIG.replace("CR2032", "CR_2032"))
+    name = "*Hall* [x](y)\n<b>one</b> \N{RIGHT-TO-LEFT OVERRIDE}two"
+    battery = Battery(HALL, name, "low", 9, of=BatteryType("CR_2032", 2))
+    runtime = home.hass.config_entries.async_entries("cave_batteries")[0].runtime_data
+
+    await runtime._notify([battery])
+
+    (call,) = home.sent
+    assert call.data["message"] == (
+        "To change soon: *Hall* [x](y) bone/b two is low now (2 x CR_2032). To buy: 2 x CR_2032."
+    )
+    assert call.data["ui_message"] == (
+        r"To change soon: \*Hall\* \[x\]\(y\) \<b\>one\<\/b\> two is low now "
+        r"(2 x CR\_2032). To buy: 2 x CR\_2032."
+    )
+
+
+async def test_an_ordinary_name_reads_as_it_is(home: Home) -> None:
+    """Without a sign that Markdown could read there is one text for both."""
+    await home.start()
+    runtime = home.hass.config_entries.async_entries("cave_batteries")[0].runtime_data
+
+    await runtime._notify([Battery(HALL, "Käse & Tür (Flur-1)", "low", 9)])
+    await runtime._notify([Battery(HALL, "Küche 2", "low", 9)])
+
+    signs, plain = home.sent
+    assert signs.data["message"] == "To change soon: Käse & Tür (Flur-1) is low now."
+    assert read_as(signs.data["ui_message"]) == signs.data["message"]
+    assert plain.data["message"] == "To change soon: Küche 2 is low now."
+    assert "ui_message" not in plain.data
 
 
 async def test_the_message_goes_out_at_the_files_time_only(home: Home) -> None:
@@ -444,7 +482,7 @@ async def test_without_the_script_it_is_a_persistent_notification(home: Home) ->
 
     note = async_get_persistent(home.hass)["cave_batteries_soon"]
     assert note["title"] == "Batteries soon"
-    assert "hall_motion_battery" in note["message"]
+    assert "hall_motion_battery" in read_as(note["message"])
 
 
 # --- which sensors, and their devices ------------------------------------------------------------

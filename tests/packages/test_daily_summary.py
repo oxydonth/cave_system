@@ -693,6 +693,35 @@ async def test_after_a_restart_it_comes_at_the_chosen_minute(
     assert home.relay.messages() == ["x"]
 
 
+async def test_after_a_restart_a_notification_says_what_it_said_and_the_phone_its_own_words(
+    home: Home,
+) -> None:
+    """A message with a text from outside, which its sender escaped for the UI (V5)."""
+    await home.start()
+    await home.say("A *b* [x](y)", notification_id="cave_x", ui_message=r"A \*b\* \[x\](y)")
+    await home.end()
+    persistent_notification.async_dismiss_all(home.hass)
+    await home.push_setup()
+    await idle(home.hass)
+    assert home.notices() == {"cave_x": r"A \*b\* \[x\](y)"}
+    await home.chosen()
+    assert home.relay.messages() == ["A *b* [x](y)"]
+
+
+async def test_a_list_of_an_earlier_release_is_shown_again_as_it_was_sent(home: Home) -> None:
+    """It holds no words for the UI of their own."""
+    await home.start()
+    await home.say("x", notification_id="cave_x")
+    await home.end()
+    persistent_notification.async_dismiss_all(home.hass)
+    stored = json.loads(home.path.read_text(encoding="utf-8"))
+    assert stored["waiting"][0].pop("in_ui") == "x"
+    home.path.write_text(json.dumps(stored), encoding="utf-8")
+    await home.push_setup()
+    await idle(home.hass)
+    assert home.notices() == {"cave_x": "x"}
+
+
 async def test_a_server_off_from_the_evening_into_the_night_sends_at_the_usual_time(
     home: Home,
 ) -> None:

@@ -458,6 +458,32 @@ NOISE = """<body style="margin:0"><canvas id="c" width="390" height="6000"></can
 </script>"""
 
 
+class _Answers:
+    """A page whose card draws one answer after the other, the last one for good."""
+
+    def __init__(self, *texts: str | None) -> None:
+        self.texts = list(texts)
+
+    def evaluate(self, _script: str, _tag: str) -> dict[str, Any] | None:
+        text = self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+        return None if text is None else {"text": text, "lamps": ["switch.lamp"]}
+
+
+def test_a_card_is_read_when_all_its_parts_are_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The month's laundry may answer before the heating does."""
+    monkeypatch.setattr(check.time, "sleep", lambda _seconds: None)
+    page: Any = _Answers(None, "Runs 3", None, "Heat 5 h Runs 3")
+    found = check._read_card(page, "a-card", ("Heat", "Runs", "switch.lamp"))
+    assert found["text"] == "Heat 5 h Runs 3"
+
+
+def test_a_part_that_never_comes_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "TEXTS_TIMEOUT", 0.0)
+    page: Any = _Answers("Runs 3")
+    found = check._read_card(page, "a-card", ("Heat", "Runs"))
+    assert check._missing(found, ("Heat", "Runs")) == ["Heat"]
+
+
 @pytest.mark.parametrize(("step", "whole"), [(60, True), (3, False)])
 def test_the_copy_for_the_log_keeps_to_its_limit(tmp_path: Path, step: int, whole: bool) -> None:
     path = tmp_path / "copy.jpg"
