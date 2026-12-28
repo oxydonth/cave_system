@@ -25,8 +25,8 @@ FAILING_TOLD: Final = timedelta(minutes=10)
 # Hooks whose failure lasts until they are asked again: what is not set up stays away, a feature
 # that could not say which sensors it reads and whose states it is told hears of none of them, and
 # of an entity's state that could not be taken (its name follows) nothing newer is known. Whether
-# the file asks for an entity (its key follows) or for the feature ("it") is asked on a reload,
-# and an entity that could not be added (its platform and key follow) is tried again on one.
+# the file asks for an entity (its platform and key follow) or for the feature ("it") is asked on a
+# reload, and an entity that could not be added (named the same way) is tried again on one.
 SET_UP: Final = "its configuration"
 SENSORS: Final = "its sensors"
 LISTENS: Final = "what it listens to"

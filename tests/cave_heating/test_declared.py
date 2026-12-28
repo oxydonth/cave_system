@@ -258,7 +258,7 @@ async def test_when_it_cannot_be_said_what_the_file_asks_for_nothing_comes_or_go
     await home.reload(without_insights())
     assert home.state(SWITCH).state == "off"
     assert registered(hass)
-    failing = "the probe: whether the file asks for probe"
+    failing = "the probe: whether the file asks for switch.probe"
     assert home.runtime().diagnostics()["failing"] == {failing: "RuntimeError"}
     await home.advance(freezer, FAILING_TOLD + timedelta(minutes=2))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_FEATURE_FAILING)
@@ -308,6 +308,37 @@ async def test_an_entity_is_known_by_its_platform_and_its_key(
     await home.reload(windowless)
     assert home.state("switch.cave_open_windows").state == "on"
     assert not registered(hass, "home_open_windows", "sensor")
+
+
+class TwoPlatforms(Probe):
+    """A probe with a sensor and a switch of one key, as the holiday has them. What the file asks
+    for can be said of the switch, which comes after the sensor."""
+
+    shows = None
+
+    def __init__(self, host: Any, broken: set[str]) -> None:
+        super().__init__(host, broken)
+        self.entities = (
+            DeclaredEntity(platform=Platform.SENSOR, key="probe", wanted=self._wanted),
+            DeclaredSwitch(key="probe", wanted=lambda config: True),
+        )
+
+    def _wanted(self, config: HeatingConfig) -> bool:
+        raise RuntimeError("a feature nothing foresaw")
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        return True
+
+
+async def test_what_works_for_one_entity_does_not_count_for_another_of_the_same_key(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adds(monkeypatch, TwoPlatforms)
+    await thermostats(home)
+    await home.start(every_feature())
+    assert home.state(SWITCH).state == "on"
+    failing = "the probe: whether the file asks for sensor.probe"
+    assert home.runtime().diagnostics()["failing"] == {failing: "RuntimeError"}
 
 
 class Forgets(Probe):

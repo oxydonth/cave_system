@@ -1308,7 +1308,7 @@ class HeatingRuntime:
         and nothing removed, since a removed entity is missing from every page and automation."""
         if (wanted := entity.wanted) is not None:
             call = partial(wanted, self.config)
-            return self._guarded(f"{_part(feature)}: {WANTED}{entity.key}", call, _none)
+            return self._guarded(_entity_step(feature, WANTED, entity), call, _none)
         return None if feature is None else self._in_file(feature)
 
     @callback
@@ -1328,7 +1328,7 @@ class HeatingRuntime:
             if self._wanted(feature, entity):
                 self.declared_added.add(known)  # first: a sensor is available by it
                 self._guarded(
-                    _adding(feature, entity),
+                    _entity_step(feature, ADDS, entity),
                     partial(self._declared_adders[platform], feature, entity),
                     partial(self.declared_added.discard, known),
                 )
@@ -1361,7 +1361,7 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.declared_added.discard((entity.platform, entity.key))
-            self._failing.works(_adding(feature, entity))
+            self._failing.works(_entity_step(feature, ADDS, entity))
         for key, domain in HOME_EXTRA_DOMAINS.items():
             if key in self.wanted_home_extras():
                 continue
@@ -3909,14 +3909,11 @@ type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
 type DeclaredAdder = Callable[[Feature[Any] | None, DeclaredEntity], None]
 
 
-def _part(feature: Feature[Any] | None) -> str:
-    """How ``failing`` names whose declared entity it is."""
-    return "the home's entities" if feature is None else feature.name
-
-
-def _adding(feature: Feature[Any] | None, entity: DeclaredEntity) -> str:
-    """How ``failing`` names the adding of a declared entity."""
-    return f"{_part(feature)}: {ADDS}{entity.platform}.{entity.key}"
+def _entity_step(feature: Feature[Any] | None, step: str, entity: DeclaredEntity) -> str:
+    """How ``failing`` names a ``step`` for a declared entity. With its platform, since a feature
+    can have two entities of one key: what works for one would else count for the other."""
+    part = "the home's entities" if feature is None else feature.name
+    return f"{part}: {step}{entity.platform}.{entity.key}"
 
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
