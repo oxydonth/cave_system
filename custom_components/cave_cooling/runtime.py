@@ -491,9 +491,15 @@ class CoolingRuntime:
     async def _care_dismiss(self, notification_id: str) -> None:
         # After any message that is still going out.
         async with self._care_phones:
+            await self._dismiss(notification_id)
+
+    async def _dismiss(self, notification_id: str) -> None:
+        try:
             await self.hass.services.async_call(
                 "persistent_notification", "dismiss", {"notification_id": notification_id}
             )
+        except Exception as err:  # said in the log only
+            _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
 
     @callback
     def _on_action(self, event: Event[Any]) -> None:
@@ -772,11 +778,7 @@ class CoolingRuntime:
                 )
             elif isinstance(action, Dismiss):
                 self.hass.async_create_task(
-                    self.hass.services.async_call(
-                        "persistent_notification",
-                        "dismiss",
-                        {"notification_id": f"{DOMAIN}_{room_id}_{action.key}"},
-                    ),
+                    self._dismiss(f"{DOMAIN}_{room_id}_{action.key}"),
                     f"{DOMAIN} {room_id} dismiss",
                 )
 

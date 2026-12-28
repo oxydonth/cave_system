@@ -417,9 +417,15 @@ class LaundryRuntime:
     async def _care_dismiss(self, key: str) -> None:
         # After any message that is still going out.
         async with self._phones:
+            await self._dismiss(key)
+
+    async def _dismiss(self, key: str) -> None:
+        try:
             await self.hass.services.async_call(
                 "persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"}
             )
+        except Exception as err:  # said in the log only
+            _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
 
     @callback
     def _on_started(self, hass: HomeAssistant) -> None:
@@ -506,14 +512,7 @@ class LaundryRuntime:
             elif isinstance(action, Notify):
                 self.hass.async_create_task(self._notify(action), f"{DOMAIN} notify")
             elif isinstance(action, Dismiss):
-                self.hass.async_create_task(
-                    self.hass.services.async_call(
-                        "persistent_notification",
-                        "dismiss",
-                        {"notification_id": f"{DOMAIN}_{action.key}"},
-                    ),
-                    f"{DOMAIN} dismiss",
-                )
+                self.hass.async_create_task(self._dismiss(action.key), f"{DOMAIN} dismiss")
                 if self.config.recipients:
                     # Not before Home Assistant has started: until then nothing may be there to
                     # hear it (a run's hold that ran out while Home Assistant was down).
