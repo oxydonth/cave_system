@@ -2795,12 +2795,12 @@ one more run to see that no second alert follows, the all-clear within five minu
 parts `repair` takes about 10: the release that does not repair the stack 5, the one that does nearly 3,
 and in each of them `cave update` gives a stack that is not healthy its two minutes to settle first.
 `update-button` takes about 7 (three updates, two of them rolled back, and Install's 60 seconds without
-the path unit), `restore` 5 to 6, `update` 3 to 4, `update-broken` 2 to 3, `power-cut` and `used-home` 2,
-and the rest about one or less. The weekly run and a
+the path unit), `restore` 5 to 6, `update` 3 to 4, `update-broken` 2 to 3, `power-cut` 2,
+`used-home` about 3, and the rest about one or less. The weekly run and a
 run with `older` take 2 to 3 minutes longer by the part `from-older-release`. Each machine's job
 stops after 90 minutes.
 
-The home with options (parts `backup` to `restore`) is about 5 of these minutes: each `apply`,
+The home with options (parts `backup` to `restore`, and `used-home`) is about 5 of these minutes on the first machine and 1 on the second: each `apply`,
 update and restore of those parts runs one container more for every optional file.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
