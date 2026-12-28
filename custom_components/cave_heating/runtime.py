@@ -81,7 +81,6 @@ from .const import (
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
     ISSUE_FEATURE_FAILING,
-    MOULD,
     ON_OUR_WAY,
     PREHEAT,
     ROOM_DEVICE_PREFIX,
@@ -239,12 +238,8 @@ HOLIDAY_ENTITIES: Final = (
 # Entities of the home that an earlier release had and this one does not: removed from the
 # registry at the start. Work package 107: the warm-up takes each room to its own comfort.
 RETIRED_ENTITIES: Final = (("number", "holiday_warmup_temperature"),)
-# Concept section 5.12: the mould guard's state in the state file, its room sensor
-# ``sensor.cave_<room>_mould_risk``, and the home's ``switch.cave_mould_protection`` and
-# ``number.cave_mould_protection_temperature``, while ``mould`` is configured.
+# Concept section 5.12: ``sensor.cave_<room>_mould_risk``, while ``mould`` is configured.
 MOULD_RISK: Final = "mould_risk"
-MOULD_PROTECTION: Final = "mould_protection"
-MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
 # Concept section 5.2: the home's ``sensor.cave_watched_rooms``, while ``watched_rooms``
 # lists a room without a thermostat (work package 51).
 WATCHED_ROOMS: Final = "watched_rooms"
@@ -271,8 +266,6 @@ HOME_EXTRA_DOMAINS: Final = {
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
-    MOULD_PROTECTION: "switch",
-    MOULD_PROTECTION_TEMPERATURE: "number",
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
@@ -558,7 +551,7 @@ class HeatingRuntime:
         self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
-        self._mould = MouldFeature(self, stored.get(MOULD))
+        self._mould = MouldFeature(self, stored.get(MouldFeature.key))
         self._airing = AiringFeature(self, stored.get(AiringFeature.key))
         self._hints = SummerHintsFeature(self, stored.get(SummerHintsFeature.key))
         self._book = BookFeature(self, self._insights, book)
@@ -1243,8 +1236,6 @@ class HeatingRuntime:
             wanted |= {DAY_OFF_TODAY, DAY_OFF_TOMORROW}
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
-        if self.config.mould is not None:
-            wanted |= {MOULD_PROTECTION, MOULD_PROTECTION_TEMPERATURE}
         return wanted
 
     @callback
@@ -2543,14 +2534,6 @@ class HeatingRuntime:
         return self.hook(self._mould, f"its sensor of room {room_id}", call, _none)
 
     @callback
-    def set_mould_protection(self, on: bool) -> None:
-        """``switch.cave_mould_protection`` (M9)."""
-        if self.mould is None:
-            return
-        self.mould.switch_on = on
-        self._evaluate()
-
-    @callback
     def set_mould_protection_temperature(self, value: float) -> None:
         """``number.cave_mould_protection_temperature`` (M9)."""
         if self.mould is None:
@@ -3735,7 +3718,7 @@ class HeatingRuntime:
             "window_reminder": None,
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
-            "mould": stored.get(MOULD),
+            "mould": None,
             "airing_reminder": None,
             "summer_hints": None,
             **reported,

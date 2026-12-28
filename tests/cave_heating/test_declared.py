@@ -37,6 +37,7 @@ from custom_components.cave_heating.features import (
     Feature,
     OptionalFeature,
 )
+from custom_components.cave_heating.number import DECLARED_NUMBERS
 from custom_components.cave_heating.runtime import (
     HOME_ENTITIES,
     HOME_EXTRA_DOMAINS,
@@ -67,7 +68,6 @@ NOT_YET: Final = {
     "the days off",
     "the insights",
     "the holiday mode",
-    "the mould guard",
     "the book of days",
     "the sensor correction",
 }
@@ -506,6 +506,13 @@ async def test_a_declared_sensor_is_unavailable_when_it_is_no_longer_there(
         assert home.state("sensor.cave_open_windows").state == state
 
 
+#: What a platform makes a declared entity from, by its key.
+CLASSES: Final[dict[Platform, tuple[str, Mapping[str, Any]]]] = {
+    Platform.SENSOR: ("DECLARED_SENSORS", DECLARED_SENSORS),
+    Platform.NUMBER: ("DECLARED_NUMBERS", DECLARED_NUMBERS),
+}
+
+
 def controllers_own(runtime: HeatingRuntime) -> dict[str, Any]:
     """The entries of the download that the controller writes: what it has without a feature. One
     that is None is the place a feature's own entry has kept."""
@@ -543,8 +550,8 @@ def faults(runtime: HeatingRuntime, features: list[Feature[Any]]) -> list[str]:
             found.append(f"{name}: nothing says when {entity.key} is wanted")
         if entity.platform not in runtime._declared_adders:
             found.append(f"{name}: nothing adds {entity.key} to {entity.platform}")
-        if entity.platform is Platform.SENSOR and entity.key not in DECLARED_SENSORS:
-            found.append(f"{name}: {entity.key} has no class in DECLARED_SENSORS")
+        if (classes := CLASSES.get(entity.platform)) is not None and entity.key not in classes[1]:
+            found.append(f"{name}: {entity.key} has no class in {classes[0]}")
         if entity.platform is Platform.SWITCH and not isinstance(entity, DeclaredSwitch):
             found.append(f"{name}: {entity.key} is no DeclaredSwitch")
         if entity.key.startswith("home_"):
@@ -574,6 +581,7 @@ async def test_a_declaration_that_lacks_something_is_seen(
             DeclaredEntity(platform=Platform.SENSOR, key="open_windows", wanted=bool),
             DeclaredEntity(platform=Platform.SENSOR, key="probe", wanted=lambda config: True),
             DeclaredEntity(platform=Platform.NUMBER, key="probe", wanted=lambda config: True),
+            DeclaredEntity(platform=Platform.SELECT, key="probe", wanted=lambda config: True),
         )
 
     class Reports(Probe):
@@ -591,7 +599,8 @@ async def test_a_declaration_that_lacks_something_is_seen(
         "the probe: preheat is no DeclaredSwitch",
         "the probe: sensor.open_windows is there twice",
         "the probe: probe has no class in DECLARED_SENSORS",
-        "the probe: nothing adds probe to number",
+        "the probe: probe has no class in DECLARED_NUMBERS",
+        "the probe: nothing adds probe to select",
     ]
     of_the_controller = [
         f"the probe: {name} of the download is the controller's"

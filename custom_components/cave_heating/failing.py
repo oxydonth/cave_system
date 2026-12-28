@@ -50,7 +50,6 @@ WORDS: Final[dict[str, str]] = {
     "the days off": "failing_days_off",
     "the insights": "failing_insights",
     "the holiday mode": "failing_holiday",
-    "the mould guard": "failing_mould",
     "the book of days": "failing_book",
     "the sensor correction": "failing_correction",
     RANGES: "failing_ranges",

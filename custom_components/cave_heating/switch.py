@@ -1,10 +1,9 @@
 """The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
 its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
-others have a class here: the holiday's
-``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11),
-``switch.cave_mould_protection`` (concept section 5.12, M9), and ``switch.cave_day_off_today`` and
-``switch.cave_day_off_tomorrow`` (concept section 5.20). And ``switch.cave_on_our_way`` (concept
-section 5.21), while the home has ``presence``."""
+others have a class here: the holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup``
+(concept section 5.11), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow``
+(concept section 5.20). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has
+``presence``."""
 
 from __future__ import annotations
 
@@ -20,7 +19,7 @@ from .const import ON_OUR_WAY
 from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
-from .runtime import HOLIDAY, MOULD_PROTECTION
+from .runtime import HOLIDAY
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -48,9 +47,6 @@ async def async_setup_entry(
             entities.append(OnOurWaySwitch(runtime))
         if HOLIDAY in keys:
             entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
-        if MOULD_PROTECTION in keys:
-            runtime.home_extras.add(MOULD_PROTECTION)
-            entities.append(MouldProtectionSwitch(runtime))
         for key in AHEAD:
             if key in keys:
                 runtime.home_extras.add(key)
@@ -167,42 +163,6 @@ class HolidayWarmupSwitch(_HolidaySwitch):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """No warm-up: the holiday temperature holds until the end."""
         self.runtime.set_holiday_warmup(False)
-
-
-class MouldProtectionSwitch(HomeEntity, SwitchEntity):
-    """On: a room whose mould risk is high is kept at the protection temperature or warmer
-    (row 4a, M9). Off: the mould guard only shows and notifies.
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is off
-    the first time the switch appears. The attribute ``rooms`` names the rooms the guard covers,
-    which the notification package's "High humidity" leaves out (M11).
-    """
-
-    _attr_translation_key = MOULD_PROTECTION
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_mould_protection``."""
-        super().__init__(runtime, "switch", MOULD_PROTECTION)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the protection may raise a room's target."""
-        guard = self.runtime.mould
-        return guard is not None and guard.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``rooms``: the ids of the rooms the mould guard covers (M1, M11)."""
-        guard = self.runtime.mould
-        return {"rooms": guard.covered() if guard is not None else []}
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let the protection raise a room whose risk is high."""
-        self.runtime.set_mould_protection(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """End every protection; each room returns to what rows 4b to 8 give it."""
-        self.runtime.set_mould_protection(False)
 
 
 class DayOffSwitch(HomeEntity, SwitchEntity):

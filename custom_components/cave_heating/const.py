@@ -57,10 +57,13 @@ ATTR_MESSAGES: Final = "messages"
 ATTR_PRESENCE: Final = "presence"
 
 # The keys of the optional features' parts of the state file, also the IDs of the home's entities
-# that exist while the feature is configured (concept section 5.1; ``builtin_features.py``).
+# that exist while the feature is configured (concept section 5.1; ``builtin_features.py``), and
+# those of the mould protection, which are named otherwise than their feature.
 HOLIDAY: Final = "holiday"
 INSIGHTS: Final = "insights"
 MOULD: Final = "mould"
+MOULD_PROTECTION: Final = "mould_protection"
+MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
 PREHEAT: Final = "preheat"
 AIRING_REMINDER: Final = "airing_reminder"
 ON_OUR_WAY: Final = "on_our_way"

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import (
     CALLBACK_TYPE,
     Event,
@@ -41,13 +41,15 @@ from .const import (
     HOLIDAY,
     ISSUE_BOOK_WAITS,
     MOULD,
+    MOULD_PROTECTION,
+    MOULD_PROTECTION_TEMPERATURE,
     ON_OUR_WAY,
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
-from .features import DeclaredSwitch, Feature, OptionalFeature, named, named_each
+from .features import DeclaredEntity, DeclaredSwitch, Feature, OptionalFeature, named, named_each
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
@@ -154,11 +156,23 @@ def _unit_on(state: State) -> bool:
     return state.state != "off" and state.attributes.get("reason") in _RESTING
 
 
+#: What the download has of each room of the mould guard: all that the state file keeps (M12).
+_MOULD_ROOM_SHOWN: Final = frozenset(
+    {"level", "known_at", "high_since", "alerted", "text", "title", "needs_protection"}
+)
+
+
 class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
     """The mould guard (concept section 5.12, M12), kept across a reload."""
 
     name = "the mould guard"
     key = MOULD
+    entities = (
+        DeclaredSwitch(key=MOULD_PROTECTION),
+        DeclaredEntity(platform=Platform.NUMBER, key=MOULD_PROTECTION_TEMPERATURE),
+    )
+    shows = frozenset({"switch", "temperature", "rooms"})
+    words = "failing_mould"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -167,6 +181,27 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
 
     def block(self, config: HeatingConfig) -> MouldConfig | None:
         return config.mould
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The protection may raise a room's target (row 4a, M9); the first time the switch
+        appears it is off, and the guard only shows and notifies."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: the ids of the rooms the guard covers (M1), which the notification
+        package's "High humidity" leaves out (M11)."""
+        return {"rooms": self.instance.covered() if self.instance is not None else []}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off ends every protection; each room returns to what rows 4b to 8 give it."""
+        if self.instance is not None:
+            self.instance.switch_on = on
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        shown = super().download(name, entry, config)
+        if isinstance(shown, dict) and "rooms" in shown:
+            shown["rooms"] = named_each(shown["rooms"], partial(named, keys=_MOULD_ROOM_SHOWN))
+        return shown
 
     def _rooms(self, config: HeatingConfig) -> tuple[dict[str, str], set[str], timedelta]:
         """The rooms that take part with their names, the watched ones among them, and how long
