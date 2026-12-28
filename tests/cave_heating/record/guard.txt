@@ -30,7 +30,7 @@ the days off
   its hooks fail: every one of the first feature's
   told: - Day off / - Freier Tag
   its object fails, and with it: the repair notices, what switch.cave_day_off_today shows,
-      what switch.cave_day_off_tomorrow shows, THE DOWNLOAD
+      what switch.cave_day_off_tomorrow shows
 
 the radiator check
   its hooks fail: every one of the first feature's
@@ -45,13 +45,16 @@ the pre-heat
       what button.cave_kitchen_radiator_reset shows, what button.cave_study_radiator_reset shows,
       what sensor.cave_den_preheat shows, what sensor.cave_den_radiator shows, what sensor.cave_kitchen_preheat shows,
       what sensor.cave_kitchen_radiator shows, what sensor.cave_study_preheat shows,
-      what sensor.cave_study_radiator shows, what switch.cave_preheat shows, THE DOWNLOAD
+      what sensor.cave_study_radiator shows, what switch.cave_preheat shows
 
 the insights
   its hooks fail: every one of the first feature's
   told: - Insights / - Auswertung
   its object fails, and with it: the radiator check: its evaluation after the rooms,
-      the book of days: its evaluation after the rooms, THE EVALUATION, which ends there
+      the book of days: its evaluation after the rooms, the book of days: what follows its failure,
+      what sensor.cave_den_heat_call_time shows, what sensor.cave_den_window_open_time shows,
+      what sensor.cave_hall_heat_call_time shows, what sensor.cave_kitchen_heat_call_time shows,
+      what sensor.cave_study_heat_call_time shows, what sensor.cave_study_window_open_time shows
 
 an optional message
   its hooks fail: every one of the first feature's
