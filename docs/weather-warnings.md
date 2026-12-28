@@ -78,8 +78,9 @@ the dashboard may name an area.
 - A message of level 3 or 4 also asks for the TV.
 - If the notification script is missing or fails for every recipient, the message is shown in Home Assistant's own
   notifications instead, and is removed there when the warning ends. This holds for the pollen message and
-  `cave_dwd.test` too. No phone gets that message, also not once the script works again, and a restart of Home
-  Assistant removes it; the dashboard still shows the warning.
+  `cave_dwd.test` too. A restart of Home Assistant removes it there; the dashboard still shows the
+  warning. A warning of level 3 or 4 is tried again after the next restart or reload while it is in force; a lesser
+  one, and the pollen message, is not sent to the phones later.
 - Advance information sends nothing once a firm message of the same event was sent.
 
 ## Pollen
