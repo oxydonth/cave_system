@@ -94,6 +94,7 @@ for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "7
     .then(face => document.fonts.add(face), () => {});   // without it the look keeps the usual font
 }
 customElements.whenDefined("cave-wall-card").then(() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   if (!customElements.get("cave-neon-card")) customElements.define("cave-neon-card", class extends customElements.get("cave-wall-card") {
   _w(key) { return WORDS[this._lang][key]; }
   _acts() {
@@ -102,11 +103,11 @@ customElements.whenDefined("cave-wall-card").then(() => {
     if (tiles.length % 2 && mode) { const odd = tiles.at(-1); odd.dataset.pairs = ""; if (odd.nextElementSibling !== mode) mode.before(odd); }  // moved again, it would lose the focus
   }
   _build() {
-    super._build(); const c = this._c, e = s => String(s).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`); this._e = e;
+    super._build(); const c = this._c;
     this.$("style").textContent += NEON;
     const tab = (cls, attr, icon, id) => `<button class="tab ${cls}" ${attr}><span class="br"><ha-icon icon="${icon}"></ha-icon></span><span class="lb" data-w="${id}"></span></button>`;
-    const link = (path, icon, id) => path ? tab("", `data-go="${e(path)}"`, icon, id) : "";
-    const row = (r, i) => `<button class="room" data-room="${i}"><div class="ic"><ha-icon icon="${e(r.icon)}"></ha-icon></div><div class="nm"><b>${e(r.name)}</b><span class="sub"></span></div>
+    const link = (path, icon, id) => path ? tab("", `data-go="${esc(path)}"`, icon, id) : "";
+    const row = (r, i) => `<button class="room" data-room="${i}"><div class="ic"><ha-icon icon="${esc(r.icon)}"></ha-icon></div><div class="nm"><b>${esc(r.name)}</b><span class="sub"></span></div>
       <svg viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="val"><b class="tv"></b><span><ha-icon icon="mdi:water-outline"></ha-icon> <i class="hv"></i></span></div></button>`;
     this._put(this.$(".w"), `<div class="halo"></div><div class="edge"></div><div class="glassy"></div>
       <div class="tabs">${tab("now", `aria-current="page"`, "mdi:folder-home-outline", "rooms")}${link(c.tabs?.find(t => t.kind === "plan")?.path, "mdi:floor-plan", "plan")}${link(c.settings_path, "mdi:cog-outline", "settings")}${link(c.maintenance_path, "mdi:wrench-outline", "service")}
@@ -125,21 +126,21 @@ customElements.whenDefined("cave-wall-card").then(() => {
     return `<g fill="#ff5647">${out.join("")}</g>`;
   }
   _disc() {
-    const e = this._e, r = this._c.rooms[this._sel], k = r.climate && this._st(r.climate), now = this._n(r.temperature), disc = this.$(".disc");
+    const r = this._c.rooms[this._sel], k = r.climate && this._st(r.climate), now = this._n(r.temperature), disc = this.$(".disc");
     const kind = !r.climate ? "watch" : !this._live(k) ? "na" : k.state === "off" ? "off" : "heat", heat = kind === "heat";
     for (const x of this.$$("[data-w]")) { const s = x.dataset.w === "settings" ? this._t("settings") : this._w(x.dataset.w); if (x.textContent !== s) { x.textContent = s; x.parentElement.setAttribute("aria-label", s); } }
     this._c.rooms.forEach((x, i) => this.$(`.room[data-room="${i}"]`).classList.toggle("risk", !!x.mould && this._st(x.mould)?.state === "high"));
     this._text(".addr", `home://${this._w("path")}/${r.name}`);
-    const field = (label, cls, html = "") => `<div><dt>${e(label)}</dt><dd class="${cls}">${html}</dd></div>`;
-    const name = r.page ? `<button class="t" data-go="${e(r.page)}" aria-label="${e(r.name)}: ${e(this._t("page"))}">${e(r.name)}</button>` : e(r.name);
-    const pre = heat ? [["comfort", "mdi:sofa"], ["eco", "mdi:leaf"], ["boost", "mdi:rocket-launch"]].map(([p, i]) => `<button data-preset="${p}"><ha-icon icon="${i}"></ha-icon>${e(this._t(p))}</button>`).join("")
-      + (r.resume ? `<button data-resume aria-label="${e(this._t("resume"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon>${e(this._w("schedule"))}</button>` : "")
-      : `<button disabled><ha-icon icon="mdi:eye-outline"></ha-icon>${e(kind === "watch" ? this._w("watch") : this._t(kind === "na" ? "thermostat" : "roomOff"))}</button>`;
-    this._put(disc, `<!--${this._sel}--><div class="rec"><div class="ph"><ha-icon icon="${e(r.icon)}"></ha-icon></div><dl>${field(this._w("room"), "", name)}${field(this._w("state"), "f1")}${heat ? field(this._t("target"), "f2") : ""}${field(this._w("humidity"), "f3")}${field(this._w("span"), "f4")}</dl><div class="bc"></div></div>
-      <div class="body"><div class="pre">${pre}</div><div class="pane"><ha-icon class="wm" icon="${e(r.icon)}"></ha-icon>
-        <div class="hd2"><div class="now2"><div class="big"><span class="b1"></span><sup class="b2"></sup></div><p><b class="why"></b><span class="room-now"></span></p>${heat ? `<div class="pm"><button data-step="-1" aria-label="${e(this._t("colder"))}"><ha-icon icon="mdi:minus"></ha-icon></button><button data-step="1" aria-label="${e(this._t("warmer"))}"><ha-icon icon="mdi:plus"></ha-icon></button></div>` : ""}</div>
+    const field = (label, cls, html = "") => `<div><dt>${esc(label)}</dt><dd class="${cls}">${html}</dd></div>`;
+    const name = r.page ? `<button class="t" data-go="${esc(r.page)}" aria-label="${esc(r.name)}: ${esc(this._t("page"))}">${esc(r.name)}</button>` : esc(r.name);
+    const pre = heat ? [["comfort", "mdi:sofa"], ["eco", "mdi:leaf"], ["boost", "mdi:rocket-launch"]].map(([p, i]) => `<button data-preset="${p}"><ha-icon icon="${i}"></ha-icon>${esc(this._t(p))}</button>`).join("")
+      + (r.resume ? `<button data-resume aria-label="${esc(this._t("resume"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon>${esc(this._w("schedule"))}</button>` : "")
+      : `<button disabled><ha-icon icon="mdi:eye-outline"></ha-icon>${esc(kind === "watch" ? this._w("watch") : this._t(kind === "na" ? "thermostat" : "roomOff"))}</button>`;
+    this._put(disc, `<!--${this._sel}--><div class="rec"><div class="ph"><ha-icon icon="${esc(r.icon)}"></ha-icon></div><dl>${field(this._w("room"), "", name)}${field(this._w("state"), "f1")}${heat ? field(this._t("target"), "f2") : ""}${field(this._w("humidity"), "f3")}${field(this._w("span"), "f4")}</dl><div class="bc"></div></div>
+      <div class="body"><div class="pre">${pre}</div><div class="pane"><ha-icon class="wm" icon="${esc(r.icon)}"></ha-icon>
+        <div class="hd2"><div class="now2"><div class="big"><span class="b1"></span><sup class="b2"></sup></div><p><b class="why"></b><span class="room-now"></span></p>${heat ? `<div class="pm"><button data-step="-1" aria-label="${esc(this._t("colder"))}"><ha-icon icon="mdi:minus"></ha-icon></button><button data-step="1" aria-label="${esc(this._t("warmer"))}"><ha-icon icon="mdi:plus"></ha-icon></button></div>` : ""}</div>
         <div class="gauge" ${heat ? "" : "hidden"}><i></i><b></b></div></div>
-        <h4><span>${e(this._t("temperature"))}</span><span class="r1"></span></h4><svg class="g1" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><h4 class="h"><span>${e(this._t("airHumidity"))}</span><span class="r2"></span></h4><svg class="g2" viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="ax"><span>${e(this._t("dayAgo"))}</span><span>${e(this._t("nowShort"))}</span></div></div></div>`);
+        <h4><span>${esc(this._t("temperature"))}</span><span class="r1"></span></h4><svg class="g1" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><h4 class="h"><span>${esc(this._t("airHumidity"))}</span><span class="r2"></span></h4><svg class="g2" viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="ax"><span>${esc(this._t("dayAgo"))}</span><span>${esc(this._t("nowShort"))}</span></div></div></div>`);
     const t = heat ? this._target(k) : null, shown = heat ? t : now, [a, b] = this._fmt(shown).split(this._lang === "de" ? "," : ".");
     this._text(".b1", a); this._text(".b2", b === undefined ? "" : `${this._lang === "de" ? "," : "."}${b} °C`);
     const reason = heat ? (this._local !== null ? this._t("setting") : this._reason(k)) : kind === "watch" ? "" : this._t(kind === "na" ? "unreachable" : "off");

@@ -53,6 +53,15 @@ def test_a_card_passes_the_check(name: str) -> None:
     assert card_check.problems(name, source(name)) == []
 
 
+def test_every_card_escapes_with_one_and_the_same_line() -> None:
+    """The cards share no file, so the line is copied (work package 119): the five signs of HTML,
+    once in each card."""
+    for name in CARDS:
+        lines = [text.strip() for text in source(name).splitlines()]
+        assert lines.count(card_check.ESC) == 1, name
+        assert source(name).count("/[&<>") == 1, name
+
+
 @pytest.mark.parametrize(
     "added",
     [
@@ -313,6 +322,7 @@ def test_the_neon_card_takes_over_nothing_that_acts(member: str) -> None:
         'x() { customElements.get("cave-wall-card").prototype._st = null; }',
         'x() { customElements.define("cave-wall-card", class extends HTMLElement {}); }',
         "x() { this._local = 28; }",
+        "x() { this._e = 1; }",
         'x() { this._c.home_mode = "x"; }',
         "x() { this._sel++; }",
         "x() { this._endDrag(); }",
@@ -469,6 +479,9 @@ COMPOSED = [
     "x(o, key) { TEXT[this._lang] = o; return TEXT[this._lang][key]; }",
     "x(o, key) { [TEXT.en] = [o]; return TEXT.en[key]; }",
     "x(o, key) {\nconst TEXT = {en: o, de: o};\nreturn TEXT[this._lang][key]; }",
+    # The lookup of the line that escapes, anywhere else.
+    "x(c) { return {x: 1}[c]; }",
+    "x(c) { return ({x: 1}[c]); }",
 ]
 
 

@@ -17,7 +17,7 @@ changes:
         {%- macro cave_escaped(value) -%}{{ value }}{%- endmacro -%}
         {%- macro said(value) -%}
         {%- set text = (value | string).split() | join(' ') -%}
-        {%- if text | length > 80 %}{% set text = text[:79] ~ '…' %}{% endif -%}
+        {%- if text | length > 80 %}{% set text = text[:79].rstrip() ~ '…' %}{% endif -%}
         {{ cave_escaped(text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1')) }}
         {%- endmacro -%}
         {%- set ns = namespace(said='') -%}

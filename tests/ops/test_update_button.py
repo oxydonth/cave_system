@@ -673,7 +673,8 @@ def test_beyond_thirty_notes_the_last_counts_the_rest_and_names_their_releases()
 
     assert len(notes) == button.NOTES_MAX
     assert notes[0] == "v2026.12.31.1: change 31"
-    assert notes[1] == f"v2026.12.31.1: {'x' * 300}"[: button.NOTE_LENGTH]
+    assert notes[1] == f"v2026.12.31.1: {'x' * 104}\N{HORIZONTAL ELLIPSIS}"
+    assert len(notes[1]) == button.NOTE_LENGTH
     assert notes[-2] == "v2026.12.04.1: change 4"
     assert notes[-1] == "and 3 earlier changes, in v2026.12.01.1 to v2026.12.03.1"
     one = [*commits[:-2], ([], "another change of v2026.12.03.1")]
@@ -681,6 +682,26 @@ def test_beyond_thirty_notes_the_last_counts_the_rest_and_names_their_releases()
     notes = button.release_notes(_log(*one), between, "v2026.12.31.1")
     assert notes[-1] == "and 2 earlier changes, in v2026.12.03.1"
     assert len(button.release_notes(_log(*commits[:-2]), between, "v2026.12.31.1")) == 30
+
+
+def _noted(subject):
+    """The one note of a release with this ``subject``, after its release."""
+    note = button.release_notes(_log(([RELEASE], subject)), {RELEASE}, RELEASE)
+    return note[0].removeprefix(f"{RELEASE}: ")
+
+
+def test_characters_that_do_not_show_vanish_from_a_note():
+    assert _noted("dash\N{SOFT HYPHEN}bo\N{ZERO WIDTH SPACE}ard") == "dashboard"
+    assert _noted("a\tb  \N{RIGHT-TO-LEFT OVERRIDE} c") == "a b c"
+    assert _noted("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
+def test_a_long_note_ends_in_a_sign_that_says_so_and_is_cut_after_it_is_cleaned():
+    room = button.NOTE_LENGTH - len(f"{RELEASE}: ")
+    assert _noted("y" * room) == "y" * room
+    assert _noted("y" * (room + 1)) == "y" * (room - 1) + "\N{HORIZONTAL ELLIPSIS}"
+    # Cut first, what does not show would use up the room.
+    assert _noted("\N{ZERO WIDTH SPACE}" * room + "Fix") == "Fix"
 
 
 # --------------------------------------------- an earlier release's unit, renewed by an update

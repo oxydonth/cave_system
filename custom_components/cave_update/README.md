@@ -50,7 +50,7 @@ picture.
 | update percentage | a rough guide by stage: waiting for the lock 0, `checking` 10, `preparing` 30, `switching` 60, `starting` 80, `rolling-back` 90 |
 | `stage` | the stage of the run; `waiting` for an install that waits; `checking` while a check is under way |
 | release summary | at most 255 characters, see below |
-| release notes | the subjects of the commits between the installed and the latest release, newest first, each after the release that brought it, from the release file, as plain text, under a first line that names the latest and the installed release and the sentence on what installing restarts (below); administrators only |
+| release notes | the subjects of the commits between the installed and the latest release, newest first, each after the release that brought it, from the release file, as plain text (cleaned, each at most 120 characters, the last one "…" when something is missing, every sign escaped: `shown.py`, concept section 6), under a first line that names the latest and the installed release and the sentence on what installing restarts (below); administrators only |
 | release URL | the release's page on GitHub, from the release file; none when the server's origin is not GitHub |
 | automatic update | whether the nightly update installs (`CAVE_AUTO_UPDATE`). While it does, Home Assistant offers no Skip |
 

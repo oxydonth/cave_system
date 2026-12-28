@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,6 +17,11 @@ LATEST = "v2026.12.03.2"
 
 def iso(moment: datetime) -> str:
     return moment.isoformat(timespec="seconds")
+
+
+def as_read(text: str) -> str:
+    """The notes as Markdown shows them: a backslash before a sign is the sign itself."""
+    return re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text)
 
 
 class FakeServer:

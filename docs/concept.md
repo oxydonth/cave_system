@@ -567,7 +567,7 @@ Whether a request run is alive `--recover` learns from a lock of its own, `CAVE_
 
 **Release notes, without a new internet path.** The notes are the subjects of the commits on `main` between the installed and the latest release, which the fetch has brought to the server anyway: squash merges, so each is the title of a pull request.
 Newest first, each after the release that brought it (`vYYYY.MM.DD.N: subject`), the oldest release in between whose tag is on its commit or a later one of the span, so that every release between the installed and the latest one is named, one that failed included (work package 44).
-At most 30, each cut to 120 characters, as plain text; when there are more, the 30th says how many earlier changes there are and in which releases.
+At most 30, each cleaned (`cleaned`, section 6) and cut to at most 120 characters, the last one "…" when something is missing, as plain text; when there are more, the 30th says how many earlier changes there are and in which releases.
 `notes_url` is GitHub's page of the latest release, built from the address of `origin` when that is GitHub's, and empty otherwise.
 Home Assistant fetches neither: it shows the notes from the file, and the link is opened by the person's browser.
 `cave_update` puts one line above them that names the release they belong to and the installed one, both from the same reading of the file: Home Assistant's update dialog asks for the notes once, when it opens (frontend 20261028.8, `more-info-update.ts`, `firstUpdated`), and keeps them while the offer changes under it, so notes that are no longer the offer's say so themselves; opened again, the dialog shows the offer's own.
@@ -2644,7 +2644,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   The page [messages.md](messages.md) lists every message in both languages.
 - **Text from outside.** A persistent notification is read as Markdown, a phone shows plain text.
   A sender that repeats a name somebody outside chose gives the script `ui_message`, the same words with that name escaped; the phones and the TV get `message`.
-- **A text that is shown** (work package 119) is made fit by rules with a name, in `shown.py`: the same file in the parcels, the heating and the weather warnings.
+- **A text that is shown** (work package 119) is made fit by rules with a name, in `shown.py`: the same file in the parcels, the heating, the weather warnings, the update, the costs and the `cave` command.
   - `one_line` folds white space.
   - `cleaned`, for whatever somebody outside wrote, folds, takes out every character of the Unicode category C (control, format, direction, private use, unassigned) and every combining mark after the second in a row, and folds again.
   - `for_phone`, for a stranger's text in a message to a phone, takes out `<` and `>`, folds, then takes out any "&" that could begin an HTML entity; marks that only a bracket held apart are at most two as well.
@@ -2652,6 +2652,8 @@ If it did, the home would count as occupied and the button would be hidden; with
   - `markdown_own`, for the owner's names where Markdown is read, is `one_line` with the 12 signs ``\*_[]<>&`~#|`` escaped.
   - `markdown_stranger`, for a stranger's text there, escapes all 32 ASCII punctuation marks.
   - The order is part of the rule: `cleaned`, `for_phone`, `cut`, then the escaping. Whether a text may be shown at all (an address, a code) is asked before `cut`.
+  - What cannot call the module is held to its rules by one list of difficult texts, which a test sends through both: `markdown_text` of the dashboards' generator and the macros `cave_name` and `cave_sentence` (`markdown_own`), the TV's title on the dashboard (`one_line`, `cut`, `markdown_stranger`) and a message on the TV (`one_line`, `cut`), which by design is without any `<`, `>` and "&" and is cut after a whole word.
+  - The cards' JavaScript escapes the five signs of HTML with one line, the same in all seven files.
 - **Buttons on the phone** (work package 41, 7 December 2026): `actions` of `script.cave_notify` is a list of at most three buttons, each with `action` and `title`, and with `action` `URI` also `uri`, the format the Home Assistant app reads on both Android and iOS (its "Actionable notifications", section 16).
   They go along, under `data`, only when the helper names that app's notify action (`notify.mobile_app_...`); any other notify action gets the title and the message alone, as without buttons, and the persistent notification never shows them.
   A press comes back as the event `mobile_app_notification_action`, handled by whoever offered the button, which ignores every action not its own.
@@ -3638,6 +3640,7 @@ Ranked by convenience, as put to the owner on 2 December 2026:
 **The phone notification.** The Home Assistant apps for Android and iOS support actionable notifications whose action asks for text (`behavior: textInput`, or the action `REPLY`); Home Assistant receives the event `mobile_app_notification_action` with the typed text in `reply_text`.
 Android shows at most three actions per notification, iOS about ten.
 So each allocator gets a notification of its own, named after its radiator, with one action that asks for the value and one that postpones it; a typed value goes through the same checks as one entered on the dashboard (K3), and a value that is refused comes back as a new notification that says why.
+What is no number is repeated there as it was typed, cleaned (`cleaned`, section 6) and at most 40 characters long, the last one "…" when something is missing.
 Each notification carries the allocator and the month it asks for, so an old notification answered late records its value for the moment it was typed, never for a month it no longer belongs to.
 An answer counts for a request that was sent: the phone was asked for this allocator's reading of that month, by its own notification or by the one for all (15.9), or the reading named waits for its reference-date value.
 It counts whether or not a reading is in already: a second one is a further reading, checked like any other.
