@@ -19,6 +19,7 @@ from custom_components.cave_heating.preheat import Result
 REDACTED = "**REDACTED**"
 LIVING = "living_room"
 TRV = "climate.living_trv"
+NO_HEAT_DAYS = dict.fromkeys(("last_shown", "late_shown", "probe_due", "probed_on"), "2030-01-07")
 
 
 def warmup(**fields: Any) -> dict[str, Any]:
@@ -63,7 +64,13 @@ def state() -> dict[str, Any]:
                     "warmups": [warmup()],
                     "samples": [warmup(came_home=True, comfort_start=None)],
                     "running": warmup(),
-                    "run": {"comfort_start": "2030-01-08T07:00:00+00:00", "probe": False},
+                    "run": {
+                        "comfort_start": "2030-01-08T07:00:00+00:00",
+                        "started": "2030-01-08T06:00:00+00:00",
+                        "probe": False,
+                    },
+                    "own": {"start": 1380, "end": 300, **NO_HEAT_DAYS},
+                    "other": {"start": 720, "end": 780, **NO_HEAT_DAYS},
                     "day": "2030-01-08",
                     "day_hist": {"20": 5466.7},
                     "window_at": None,
@@ -73,6 +80,9 @@ def state() -> dict[str, Any]:
                 }
             },
             "proofs": [],
+            "home_next": None,
+            "home_next_basis": None,
+            "home_probed_on": None,
         },
         "window_reminder": {
             "switch": True,
@@ -179,7 +189,13 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
         ("preheat", "rooms", LIVING, key)
         for key in ("day_hist", "window_at", "comfort_since", "sample_starts")
     ],
-    ("preheat", "proofs"),
+    ("preheat", "rooms", LIVING, "run", "started"),
+    *[
+        ("preheat", "rooms", LIVING, which, key)
+        for which in ("own", "other")
+        for key in NO_HEAT_DAYS
+    ],
+    *[("preheat", key) for key in ("proofs", "home_next", "home_next_basis", "home_probed_on")],
     *[
         ("preheat", "rooms", LIVING, *where, key)
         for where in (("warmups", 0), ("samples", 0), ("running",))
