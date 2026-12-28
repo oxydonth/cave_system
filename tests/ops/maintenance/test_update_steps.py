@@ -254,6 +254,19 @@ def test_a_way_back_says_nothing_of_a_step_that_was_not_tried(server, run_cave, 
     assert server.checked_out() == STEP
 
 
+def test_a_way_back_from_a_release_before_a_failed_step_names_the_step(server, run_cave):
+    server.release(BETWEEN)
+    assert run_cave("update").code == 0
+    publish(server, STEP, NEWEST)
+    server.stack.unhealthy.add(STEP)
+    assert run_cave("update").code == 2
+
+    said = run_cave("update", "--back").out
+
+    assert waits(STEP, NEWEST) in said
+    assert "until a newer one appears" not in said
+
+
 def test_a_failure_over_an_unhealthy_release_says_what_a_step_waits_for(
     server, run_cave, notifications
 ):

@@ -821,9 +821,10 @@ it is installed. In special cases:
   goes past it: `--force` tries the same one again. When a newer release is known to repair the home,
   go there by hand. When the failed update said `Every nightly update tries that again`, first forget the
   update in flight, with the `python3` line that [Giving up on a way back](#giving-up-on-a-way-back) names:
-  otherwise `cave update` finishes that way back first and checks out the old release again. Then use the commands of [A server older than the broker
-  logins](#a-server-older-than-the-broker-logins) and the tag of the release that must not be jumped over in
-  place of `v2026.12.21.4`: it is checked out but never started, its `update` runs as root and
+  otherwise `cave update` finishes that way back first and checks out the old release again. With any other
+  message about a way back that is not finished, finish it first: the state may not be back yet. Then use the
+  commands of [A server older than the broker logins](#a-server-older-than-the-broker-logins) and the tag of
+  the release that must not be jumped over in place of `v2026.12.21.4`: it is checked out but never started, its `update` runs as root and
   installs the newest release over the stack that is not healthy. When the
   update does not say `Installed`, do as that section says, with one difference: once you have gone back to the
   release you noted, its own update cannot install the newest one, which still waits for the release

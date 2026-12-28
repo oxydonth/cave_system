@@ -1372,9 +1372,9 @@ class _Update:
             return self.no_way_back(msg("back.not_older", release=tag))
         snapshot = state.snapshot_before(ctx, (commit, from_commit), f"{tag}-to-{from_label}")
         self.can_put_back = snapshot is not None
-        # One that is newer than the installed release is not left: it was not tried yet.
+        # Of a step that was never tried, there is nothing to say: the next update installs it.
         step = button.next_step(ctx, _server.git, commit)
-        if step is not None and step[0].tag not in known:
+        if step is not None and step[0].tag not in {*known, *self.record.failed}:
             step = None
         self.describe_way_back(tag, from_label, snapshot, step)
         if choice is None:
