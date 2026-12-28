@@ -2584,7 +2584,11 @@ class HeatingRuntime:
                     type(err).__name__,
                 )
             try:
-                await self.hass.services.async_call("persistent_notification", "create", shown)
+                # Waits for it: an action that fails while nobody does is logged by Home Assistant,
+                # with the whole message.
+                await self.hass.services.async_call(
+                    "persistent_notification", "create", shown, blocking=True
+                )
             except Exception as err:  # logged; the heating goes on
                 _LOGGER.warning("A notification could not be shown (%s)", type(err).__name__)
 
@@ -2593,16 +2597,16 @@ class HeatingRuntime:
     def dismiss(self, key: str) -> None:
         """Remove a notification of this integration from the UI; nothing is pushed."""
         self.entry.async_create_task(
-            self.hass, self._dismissed(key, blocking=True), f"{DOMAIN} dismiss", eager_start=False
+            self.hass, self._dismissed(key), f"{DOMAIN} dismiss", eager_start=False
         )
 
-    async def _dismissed(self, key: str, *, blocking: bool) -> None:
+    async def _dismissed(self, key: str) -> None:
         try:
             await self.hass.services.async_call(
                 "persistent_notification",
                 "dismiss",
                 {"notification_id": f"{DOMAIN}_{key}"},
-                blocking=blocking,
+                blocking=True,
             )
         except Exception as err:  # logged; the heating goes on
             _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
@@ -2631,7 +2635,7 @@ class HeatingRuntime:
                     CLEAR_SCRIPT,
                     type(err).__name__,
                 )
-            await self._dismissed(key, blocking=False)
+            await self._dismissed(key)
 
         self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear", eager_start=False)
 
