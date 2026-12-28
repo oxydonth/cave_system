@@ -1066,8 +1066,8 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
         await home.settle()
         return set(caplog.messages), set(names)
 
-    failed = "script.cave_notify failed (HomeAssistantError); notifying in the UI only"
-    shown = {failed, "A notification could not be shown (HomeAssistantError)"}
+    failed = "script.cave_notify failed (HomeAssistantError)"
+    shown = {failed, "The message could not be shown (HomeAssistantError)"}
     unsaved = "The state file could not be written before a message"
     for way, send in WAYS.items():
         lines, tasks = await said(send)
@@ -1083,7 +1083,7 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
     for way, take in BACK.items():
         lines, tasks = await said(take)
         by_script = way in ("clear", "clear without a recipient")
-        gone = "script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only"
+        gone = "script.cave_notify_clear failed (HomeAssistantError)"
         assert lines == {"A notification could not be removed (HomeAssistantError)"} | (
             {gone} if by_script else set()
         ), way

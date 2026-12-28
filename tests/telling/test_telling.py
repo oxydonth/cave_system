@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import logging
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +28,15 @@ from tools import cameras, lamps
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENTS = ROOT / "custom_components"
-# The integrations that send through telling.py so far. Work package 119 adds cave_heating (pull
-# request 4): six in all.
-HAVE_IT = {"cave_batteries", "cave_bins", "cave_cooling", "cave_dwd", "cave_laundry"}
+# The integrations that send through telling.py: all but those that keep their own way (OWN_WAY).
+HAVE_IT = {
+    "cave_batteries",
+    "cave_bins",
+    "cave_cooling",
+    "cave_dwd",
+    "cave_heating",
+    "cave_laundry",
+}
 
 ONE, TWO = "notify.mobile_app_one", "notify.mobile_app_two"
 WORDS = "WORDS-OF-THE-ERROR"
@@ -380,6 +387,9 @@ async def test_what_the_module_can_send_is_what_the_scripts_take(
     assert sent == fields_of_the_script("cave_notify")
     removed = {name for data in scripts.of("cave_notify_clear") for name in data}
     assert removed == fields_of_the_script("cave_notify_clear")
+    # A new option of a note is one of the script's too, also while nothing above sets it.
+    options = {option.name for option in fields(Note)}
+    assert options | {"notify_service"} == fields_of_the_script("cave_notify")
 
 
 # The senders that keep their own way, and the names they give the script in a call.

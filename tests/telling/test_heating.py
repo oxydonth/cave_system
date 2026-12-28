@@ -1,7 +1,11 @@
-"""The heating's messages when nothing takes them (work package 119)."""
+"""The heating's messages when the scripts are missing, fail or are stopped, also with the actions
+of ``persistent_notification`` gone (work package 119, acceptance point 2): somebody is told,
+nothing is left unhandled, and what follows is carried out. Each recipient's call stands by
+itself: one that fails shows the note in the UI, whatever happens to the others."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 from typing import Any, Final
@@ -9,15 +13,17 @@ from typing import Any, Final
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
+from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.summer import Notification
 from custom_components.cave_heating.texts import say
 from custom_components.cave_heating.window_reminder import Message
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
-from tests.telling.test_telling import ONE
+from tests.telling.test_telling import ONE, TWO, hanging_package, running
 
 NOTE: Final = Message("secret", say("window_title"), say("clock_step"), markdown="In the UI.")
 NEXT: Final = Notification("next", say("window_title"), say("clock_step"))
@@ -77,6 +83,82 @@ def rig(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Rig:
     return Rig(hass, freezer)
 
 
+@pytest.fixture
+def tasks(monkeypatch: pytest.MonkeyPatch) -> list[asyncio.Task[Any]]:
+    """Every task of a config entry."""
+    made: list[asyncio.Task[Any]] = []
+    create = ConfigEntry.async_create_task
+
+    def kept(*args: Any, **kwargs: Any) -> asyncio.Task[Any]:
+        task: asyncio.Task[Any] = create(*args, **kwargs)
+        made.append(task)
+        return task
+
+    monkeypatch.setattr(ConfigEntry, "async_create_task", kept)
+    return made
+
+
+@pytest.mark.parametrize("way", WAYS)
+async def test_somebody_is_told_and_what_follows_is_carried_out(
+    rig: Rig, hass_storage: dict[str, Any], way: str
+) -> None:
+    runtime = await rig.start(way)
+    hass_storage.clear()
+
+    runtime.send(NOTE, (ONE, TWO))
+    runtime.notify(NEXT, notify_service=TWO)
+    await rig.home.settle()
+
+    # The call for the first recipient failed, so the note is in the UI although the second one
+    # may have it.
+    works = way == "failing for one of two"
+    following = {} if works else {"cave_heating_next": str(NEXT.message)}
+    assert rig.in_the_ui() == SHOWN | following
+    assert sorted(rig.sent) == (
+        [("cave_notify", "cave_heating_next", TWO), ("cave_notify", "cave_heating_secret", TWO)]
+        if works
+        else []
+    )
+    assert STORAGE_KEY in hass_storage
+    await rig.heats_on()
+
+    rig.sent.clear()
+    runtime.clear(NOTE.key, (ONE, TWO))
+    runtime.dismiss(NEXT.key)
+    await rig.home.settle()
+    assert rig.in_the_ui() == {}
+    assert rig.sent == ([("cave_notify_clear", "cave_heating_secret", TWO)] if works else [])
+
+
+@pytest.mark.parametrize("way", WAYS)
+async def test_without_the_ui_as_well_nothing_is_left_unhandled(
+    rig: Rig, hass_storage: dict[str, Any], tasks: list[asyncio.Task[Any]], way: str
+) -> None:
+    runtime = await rig.start(way)
+    for name in ("create", "dismiss"):
+        rig.hass.services.async_remove("persistent_notification", name)
+    hass_storage.clear()
+    tasks.clear()
+
+    runtime.send(NOTE, (ONE, TWO))
+    runtime.send_reminder(NOTE)
+    runtime.send_mould(NOTE)
+    runtime.clear(NOTE.key, (ONE, TWO))
+    runtime.dismiss(NOTE.key)
+    runtime.notify(NEXT, notify_service=TWO)
+    await rig.home.settle()
+
+    assert len(tasks) >= 9
+    assert all(task.done() and not task.cancelled() for task in tasks)
+    assert [task.exception() for task in tasks if task.exception() is not None] == []
+    if way == "failing for one of two":
+        assert ("cave_notify", "cave_heating_secret", TWO) in rig.sent
+        assert ("cave_notify", "cave_heating_next", TWO) in rig.sent
+        assert ("cave_notify_clear", "cave_heating_secret", TWO) in rig.sent
+    assert STORAGE_KEY in hass_storage
+    await rig.heats_on()
+
+
 async def test_no_line_of_any_logger_quotes_a_message_that_the_ui_does_not_take(
     rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -101,3 +183,25 @@ async def test_no_line_of_any_logger_quotes_a_message_that_the_ui_does_not_take(
     for words in ("secret", str(NOTE.title), str(NOTE.message), "In the UI."):
         assert words not in caplog.text
     caplog.clear()
+
+
+async def test_a_message_whose_run_is_stopped_is_in_the_ui(
+    rig: Rig, freezer: FrozenDateTimeFactory
+) -> None:
+    """The first recipient's run hangs and is stopped with every other one, by hand or by a
+    reload of the scripts."""
+    runtime = await rig.start("missing")
+    copies = await hanging_package(rig.hass, freezer)
+    begun = running(rig.hass)
+
+    runtime.send(NOTE, (ONE,))
+    async with asyncio.timeout(5):
+        await begun.wait()
+    assert rig.in_the_ui() == {}
+    await rig.hass.services.async_call(
+        "script", "turn_off", {"entity_id": "script.cave_notify"}, blocking=True
+    )
+    await rig.home.settle()
+
+    assert rig.in_the_ui() == SHOWN
+    assert copies == []
