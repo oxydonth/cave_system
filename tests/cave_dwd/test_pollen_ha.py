@@ -15,10 +15,12 @@ from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import persistent_notification
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
@@ -579,6 +581,19 @@ async def test_it_is_removed_when_the_day_is_over_also_after_a_stop(
     assert [call.data["tag"] for call in home.cleared] == ["cave_dwd_pollen"]
     await go(home, at(3, 9, 5))
     assert len(home.cleared) == 1
+
+
+async def test_without_the_script_the_message_is_shown_and_removed_the_next_day(
+    home: Home, dwd_server: Server
+) -> None:
+    assert await async_setup_component(home.hass, "persistent_notification", {})
+    dwd_server.answer = answer(hazel(1, "0", "3"))
+    await begin(home, at(1, 12), config(message=True), stub=False)
+    await go(home, at(2, 7))
+    notices = persistent_notification._async_get_or_create_notifications(home.hass)
+    assert {key: found["message"] for key, found in notices.items()} == {"cave_dwd_pollen": HIGH}
+    await go(home, at(3, 0, 0))
+    assert not persistent_notification._async_get_or_create_notifications(home.hass)
 
 
 async def test_a_message_stays_when_the_block_is_taken_out(home: Home, dwd_server: Server) -> None:

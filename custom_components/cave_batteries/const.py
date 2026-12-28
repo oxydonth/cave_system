@@ -10,7 +10,6 @@ APPLIED_FILE_PARTS: Final = ("cave", ".applied", "batteries.yaml")
 STORAGE_KEY: Final = "cave_batteries"
 STORAGE_VERSION: Final = 1
 SERVICE_RELOAD: Final = "reload"
-NOTIFY_SCRIPT: Final = "cave_notify"
 # The notification package's helper with the level of "Low battery", and the level without it.
 LOW_HELPER: Final = "input_text.cave_notify_battery_below"
 LOW_DEFAULT: Final = 20.0

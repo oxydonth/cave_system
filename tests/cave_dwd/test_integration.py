@@ -14,11 +14,13 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import persistent_notification
 from homeassistant.core import Context, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockUser, async_fire_time_changed, async_mock_service
 
 from custom_components.cave_dwd.reader import KIND_OF_CODE, KINDS
@@ -43,6 +45,10 @@ def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory, weather: Service) 
 
 def issues(hass: HomeAssistant) -> set[str]:
     return {issue_id for domain, issue_id in ir.async_get(hass).issues if domain == "cave_dwd"}
+
+
+def notifications(hass: HomeAssistant) -> dict[str, Any]:
+    return dict(persistent_notification._async_get_or_create_notifications(hass))
 
 
 def storm(level: int, start: int, end: int, day: int = 1, **more: Any) -> dict[str, Any]:
@@ -615,15 +621,42 @@ async def test_only_the_two_scripts_are_ever_called(home: Home) -> None:
     assert set(called) == {("script", "cave_notify"), ("script", "cave_notify_clear")}
 
 
-async def test_without_the_script_nothing_else_is_called(home: Home) -> None:
-    await home.start(at(1, 8), stub=False)
-    called: list[str] = []
-    home.hass.bus.async_listen(
-        "call_service", callback(lambda event: called.append(event.data["domain"]))
-    )
+@pytest.mark.parametrize("broken", ["missing", "failing"])
+async def test_without_a_working_script_a_warning_is_shown_and_removed_in_the_ui(
+    home: Home, broken: str
+) -> None:
+    """U11: without the scripts, or when every call fails, Home Assistant's own notifications
+    show the warning, once, and lose it when it has ended."""
+    assert await async_setup_component(home.hass, "persistent_notification", {})
+    await home.start(at(1, 8), RECIPIENTS, stub=False)
+    if broken == "failing":
+
+        async def fails(_call: Any) -> None:
+            raise RuntimeError("off")
+
+        home.hass.services.async_register("script", "cave_notify", fails)
+        home.hass.services.async_register("script", "cave_notify_clear", fails)
+    called: list[tuple[str, str]] = []
+
+    @callback
+    def note(event: Event[Any]) -> None:
+        if event.data["domain"] != "script":
+            called.append((event.data["domain"], event.data["service"]))
+
+    home.hass.bus.async_listen("call_service", note)
+
     await home.poll(storm(3, 9, 12))
-    assert called == []
-    assert home.state == "3"
+
+    ((notification_id, shown),) = notifications(home.hass).items()
+    assert notification_id == "cave_dwd_storm"
+    assert shown["title"] == "Weather warning"
+    assert shown["message"].startswith("Storm, severe weather, today")
+    await home.go(at(1, 12))
+    assert notifications(home.hass) == {}
+    assert called == [
+        ("persistent_notification", "create"),
+        ("persistent_notification", "dismiss"),
+    ]
 
 
 # --- the region (rule U12) --------------------------------------------------------------------
