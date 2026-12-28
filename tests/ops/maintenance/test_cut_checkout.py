@@ -793,7 +793,7 @@ def test_a_marker_that_goes_while_its_lock_is_taken_is_none(releases, monkeypatc
         (["watch"], 30),
     ],
 )
-def test_how_long_a_command_waits(releases, monkeypatch, capsys, argv, seconds):
+def test_how_long_a_command_waits(releases, monkeypatch, capfd, argv, seconds):
     marker = releases.root / ".git" / _server.CHECKOUT_MARKER
     marker.touch()
     entry = runpy.run_path(str(releases.root / "cave"), run_name="cave_under_test")
@@ -807,7 +807,29 @@ def test_how_long_a_command_waits(releases, monkeypatch, capsys, argv, seconds):
 
     assert clock[0] - 1000 == pytest.approx(seconds, abs=1)
     waiting = "cave: another command changes the release; waiting for it ...\n"
-    assert capsys.readouterr().err == waiting  # once
+    assert capfd.readouterr().err == waiting  # once
+
+
+def test_a_command_that_waits_runs_although_nobody_reads_its_errors(releases):
+    root = releases.root
+    entry = (root / "cave").read_text()
+    (root / "cave").write_text(entry.replace("MARKER_NOTICE = 5.0", "MARKER_NOTICE = 0.0"))
+    marker = root / ".git" / _server.CHECKOUT_MARKER
+    marker.touch()
+    unread, stderr = os.pipe()
+    os.close(unread)
+    with marker.open() as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with subprocess.Popen(
+            [sys.executable, "-B", str(root / "cave")], stdout=subprocess.PIPE, stderr=stderr
+        ) as waiting:
+            with pytest.raises(subprocess.TimeoutExpired):
+                waiting.wait(1)
+            marker.unlink()
+            fcntl.flock(held, fcntl.LOCK_UN)
+            out, _ = waiting.communicate(timeout=60)
+    os.close(stderr)
+    assert (waiting.returncode, out.decode()) == (0, f"{BASE} gone\n")
 
 
 # ------------------------------------------------------------------------------ Git refuses

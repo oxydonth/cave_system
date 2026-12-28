@@ -29,6 +29,7 @@ from custom_components.cave_update import model
 from custom_components.cave_update import runtime as runtime_module
 from custom_components.cave_update.const import DOMAIN, ISSUE_NOT_SET_UP
 from custom_components.cave_update.runtime import UpdateRuntime
+from custom_components.cave_update.shown import cleaned, markdown_stranger
 from tests.cave_update.conftest import Clock
 from tests.cave_update.fakes import INSTALLED, LATEST, FakeServer, as_read
 
@@ -794,6 +795,25 @@ async def test_a_button_not_set_up_is_shown_and_refuses_at_once(
     assert issue(hass) is None
     await install_answered(hass, server, "accepted")
     assert len(server.taken) == 1
+
+
+async def test_the_servers_names_are_text_in_the_repair_issue(
+    hass: HomeAssistant, server: FakeServer
+) -> None:
+    """Repairs are read as Markdown; the refusal is not and has the name as it is."""
+    unit = "[a](http://x.invalid) *b*\u202e.path"
+    server.release(button={"state": NOT_READY[0], "concerned": [unit]})
+    await set_up(hass)
+    found = issue(hass)
+    assert found is not None
+    assert found.translation_placeholders is not None
+    reason = found.translation_placeholders["reason"]
+    assert reason == f"{NOT_READY[0]}: {markdown_stranger(cleaned(unit))}"
+    assert "](" not in reason
+    with pytest.raises(ServiceValidationError) as caught:
+        await press(hass)
+    assert caught.value.translation_placeholders is not None
+    assert unit in caught.value.translation_placeholders["reason"]
 
 
 async def test_without_systemd_there_is_no_repair_issue(

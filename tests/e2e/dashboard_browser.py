@@ -117,6 +117,8 @@ CARD_ELEMENTS = {
 RENDER_TIMEOUT = 60.0
 #: How long to wait for the sensors on the dashboard to have a value.
 SENSOR_TIMEOUT = 120.0
+#: How long a card with its first values may take until every text expected of it is there.
+TEXTS_TIMEOUT = 20.0
 #: How long the screenshots may be, in bytes, for the copy printed into the job log.
 LOG_COPY_LIMIT = 100_000
 
@@ -781,6 +783,26 @@ JS_CARD = (
 )
 
 
+def _missing(found: dict[str, Any], expected: tuple[str, ...]) -> list[str]:
+    return [text for text in expected if text not in found["text"] and text not in found["lamps"]]
+
+
+def _read_card(page: Page, element: str, expected: tuple[str, ...]) -> dict[str, Any]:
+    """What the card shows once it has values and every expected text, or at the latest after
+    ``TEXTS_TIMEOUT``. The month asks the heating, the costs and the laundry, and draws each
+    answer as it comes: with the first values the other parts may still be loading."""
+
+    def read() -> Any:
+        return page.evaluate(JS_CARD, element)
+
+    found: dict[str, Any] = _wait(read, f"{element} with values", SENSOR_TIMEOUT)
+    deadline = time.monotonic() + TEXTS_TIMEOUT
+    while _missing(found, expected) and time.monotonic() < deadline:
+        time.sleep(0.4)
+        found = read() or found
+    return found
+
+
 def check_card_page(
     context: BrowserContext,
     base_url: str,
@@ -803,12 +825,9 @@ def check_card_page(
     )
     try:
         page.goto(f"{base_url}/{path}", wait_until="domcontentloaded")
-        found: dict[str, Any] = _wait(
-            lambda: page.evaluate(JS_CARD, element), f"{element} with values", SENSOR_TIMEOUT
-        )
-        for text in expected:
-            if text not in found["text"] and text not in found["lamps"]:
-                report.add(where, f"the card does not show {text!r}")
+        found = _read_card(page, element, expected)
+        for text in _missing(found, expected):
+            report.add(where, f"the card does not show {text!r}")
         if found["small"]:
             report.add(where, f"tap targets under 44 px: {found['small']}")
         if found["outside"]:

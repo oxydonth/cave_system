@@ -515,9 +515,9 @@ def set_up(files: Files) -> bool:
     return files.problem is None and files.release is not None and files.release.button == "ready"
 
 
-def not_set_up_reason(files: Files) -> str | None:
-    """What is not set up, in a few words; ``None`` when it is, under ``no-systemd``, or when the
-    release file cannot be read (then nothing is known)."""
+def not_set_up_reason(files: Files, shown: Callable[[str], str] = str) -> str | None:
+    """What is not set up, in a few words, each name in it as ``shown`` makes it; ``None`` when it
+    is, under ``no-systemd``, or when the release file cannot be read (then nothing is known)."""
     release = files.release
     if files.problem is not None:
         return None
@@ -526,7 +526,7 @@ def not_set_up_reason(files: Files) -> str | None:
     if release.button in ("ready", "no-systemd"):
         return None
     if release.concerned:
-        return f"{release.button}: {', '.join(release.concerned)}"
+        return f"{release.button}: {', '.join(map(shown, release.concerned))}"
     return release.button
 
 
@@ -558,8 +558,9 @@ HOME_ASSISTANT: Final = "homeassistant"
 """Home Assistant's Compose service (concept section 4.1)."""
 
 
-def restart_text(release: Release | None) -> str | None:
-    """What installing ``latest`` restarts, in a sentence; ``None`` when nothing is offered."""
+def restart_text(release: Release | None, shown: Callable[[str], str] = str) -> str | None:
+    """What installing ``latest`` restarts, in a sentence, each service's name in it as ``shown``
+    makes it; ``None`` when nothing is offered."""
     if release is None or release.latest is None or release.latest == release.installed:
         return None
     restarts = release.restarts
@@ -573,10 +574,8 @@ def restart_text(release: Release | None) -> str | None:
             "Installing restarts Home Assistant for about a minute; this page reconnects by itself."
         )
     if restarts:
-        return (
-            f"Installing should restart only {', '.join(restarts)}; Home Assistant should keep "
-            "running."
-        )
+        names = ", ".join(map(shown, restarts))
+        return f"Installing should restart only {names}; Home Assistant should keep running."
     return "Installing should not restart Home Assistant: the release changes nothing it runs."
 
 
@@ -590,15 +589,15 @@ def release_notes(release: Release | None) -> str | None:
     if release is None or not release.notes:
         return None
     since = f", since the installed {release.installed}" if release.installed else ""
-    heading = _plain(f"What {release.latest} brings{since}, newest first:")
+    heading = plain(f"What {release.latest} brings{since}, newest first:")
     notes = [f"- {markdown_stranger(cut(cleaned(note), NOTE_LIMIT))}" for note in release.notes]
     restart = restart_text(release)
-    said = [_plain(restart), ""] if restart else []
+    said = [plain(restart), ""] if restart else []
     return "\n".join([heading, "", *said, *notes])
 
 
-def _plain(text: str) -> str:
-    """A sentence of ``cave_update``'s own, with a release's or a service's name in it."""
+def plain(text: str) -> str:
+    """A sentence, or a part of one, that the server wrote or that has a name in it."""
     return markdown_stranger(cleaned(text))
 
 
@@ -617,6 +616,9 @@ def summary(
     what became of the last request while it is less than a day old; a run that ended without a
     word; that the file is old; that the button is not set up, with the command. When they do
     not all fit, the ones at the end are kept first, and the command always.
+
+    Home Assistant reads it as Markdown, so what is not this module's own word or a release's
+    tag, which has one form, is escaped (``plain``).
     """
     release = files.release
     if files.problem is not None:
@@ -626,7 +628,7 @@ def summary(
         return local(moment).strftime("%H:%M")
 
     parts: list[_Part] = []
-    reason = not_set_up_reason(files)
+    reason = not_set_up_reason(files, plain)
     if reason is not None:
         parts.append(
             (5, 0, f"Install button not set up: run {SET_UP_COMMAND} on the server ({reason}).")
@@ -641,7 +643,7 @@ def summary(
     if release is not None:
         automatic = "Automatic updates at night." if release.auto_update else "Manual updates only."
         parts.append((0, 5, automatic))
-        restart = restart_text(release)
+        restart = restart_text(release, plain)
         if restart and not run_active(release, now):
             parts.append((1, 2, restart))
         if release.failed:
@@ -675,12 +677,17 @@ def _last_request_text(
     when = at(last.ended or last.taken)
     if last.outcome == "refused":
         what = {"install": "Install", "check": "Check"}.get(last.kind or "", "Request")
-        return f"{what} at {at(last.taken)} refused: {last.message}".rstrip(": ")
+        return f"{what} at {at(last.taken)} refused: {_message(last)}".rstrip(": ")
     if last.kind == "check":
         return _check_text(last, release, now, when)
     if last.kind == "install":
         return _install_text(last, now, when, at)
     return None
+
+
+def _message(last: LastRequest) -> str:
+    """The server's sentence about a request, without a colon or a blank at its end."""
+    return plain(cleaned(last.message).rstrip(": "))
 
 
 def _whole_second(moment: datetime) -> datetime:
@@ -697,7 +704,7 @@ def _check_text(last: LastRequest, release: Release | None, now: datetime, when:
     if last.outcome == "busy":
         return f"Check at {when}: the server was busy, try again later."
     if last.outcome == "failed":
-        return f"Check at {when} failed: {last.message}".rstrip(": ")
+        return f"Check at {when} failed: {_message(last)}".rstrip(": ")
     if last.outcome == "interrupted":
         return f"Check at {when} was interrupted."
     return None
@@ -707,15 +714,17 @@ def _install_text(
     last: LastRequest, now: datetime, when: str, at: Callable[[datetime], str]
 ) -> str | None:
     name = last.release or "the release"
+    if not TAG.fullmatch(name):
+        name = plain(name)
     if last.outcome == "accepted":
         if now - last.taken > STALE:
             return None
         if last.waiting:
-            return f"Install of {name} waits for {last.waiting}."
+            return f"Install of {name} waits for {plain(last.waiting)}."
         return f"Install of {name} accepted at {at(last.taken)}."
     texts = {
         "installed": f"Installed {name} at {when}.",
-        "not-updated": f"Install of {name} at {when}: not installed. {last.message}",
+        "not-updated": f"Install of {name} at {when}: not installed. {_message(last)}",
         "rolled-back": f"Install of {name} at {when} failed and was rolled back.",
         "broken": f"Install of {name} at {when} failed and the way back did not end healthy: "
         "see the notification.",
@@ -729,7 +738,7 @@ def _install_text(
 def _fit(parts: list[_Part]) -> str | None:
     """Join the parts in reading order, keeping the most important ones within the limit; a part
     too long for the room left is cut at its end, one with less than 20 characters of room is
-    left out."""
+    left out. The room is counted with the backslashes, and none is left without its sign."""
     kept: list[tuple[int, str]] = []
     room = SUMMARY_LIMIT
     for order, _, text in sorted(parts, key=lambda part: part[1]):
@@ -738,7 +747,10 @@ def _fit(parts: list[_Part]) -> str | None:
             space = room - gap
             if space < 20:
                 continue
-            text = text[: space - 1].rstrip() + "…"
+            text = text[: space - 1]
+            if (len(text) - len(text.rstrip("\\"))) % 2:
+                text = text[:-1]
+            text = text.rstrip() + "…"
         kept.append((order, text))
         room -= len(text) + gap
     if not kept:

@@ -499,6 +499,21 @@ def test_a_member_by_a_composed_name_is_refused(name: str, member: str) -> None:
     assert any("is not allowed" in problem for problem in found), found
 
 
+@pytest.mark.parametrize("member", ['({a: "b"})[s.state]', '{a: "b"}[s.state]'])
+def test_the_wall_card_looks_up_no_table_without_a_name_but_its_one(member: str) -> None:
+    assert source(WALL).count(card_check.MACHINE_CLASS) == 1
+    for added in (member, card_check.MACHINE_CLASS):
+        found = card_check.problems(WALL, source(WALL) + f"\nconst m = {added};\n")
+        assert any("the computed member" in problem for problem in found), added
+
+
+@pytest.mark.parametrize("after", ["[s.attributes.k]", '["constructor"]', "[s.attributes.k](s.a)"])
+def test_nothing_is_looked_up_in_what_the_wall_cards_table_gives(after: str) -> None:
+    table = card_check.MACHINE_CLASS
+    found = card_check.problems(WALL, source(WALL).replace(table, table + after))
+    assert any("the computed member" in problem for problem in found)
+
+
 #: The end of an allowed chain on another object: the card, the member, the chain that is named.
 OTHER_CHAINS = [
     (WALL, "o._hist[id]", "o._hist"),

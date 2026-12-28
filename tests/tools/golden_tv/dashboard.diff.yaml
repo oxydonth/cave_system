@@ -15,19 +15,23 @@ changes:
           | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
           "\\\\\\1") }}{%- endmacro -%}
         {%- macro cave_escaped(value) -%}{{ value }}{%- endmacro -%}
+        {%- set mark = '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]' -%}
         {%- macro said(value) -%}
-        {%- set text = (value | string).split() | join(' ') -%}
+        {%- set seen = namespace(text='') -%}
+        {%- for c in (value | string).split() | join(' ') if c.isprintable() -%}
+        {%- set seen.text = seen.text ~ c -%}
+        {%- endfor -%}
+        {%- set text = (seen.text
+          | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\1')).split() | join(' ') -%}
         {%- if text | length > 80 %}{% set text = text[:79].rstrip() ~ '…' %}{% endif -%}
         {{ cave_escaped(text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1')) }}
         {%- endmacro -%}
         {%- set ns = namespace(said='') -%}
         {%- if is_state('media_player.living_room_tv', 'on') -%}
         {%- if states('media_player.living_room_cast') in ['playing', 'paused', 'buffering'] -%}
-        {%- set title = state_attr('media_player.living_room_cast', 'media_title') -%}
-        {%- set app = state_attr('media_player.living_room_cast', 'app_name') -%}
-        {%- if title %}{% set ns.said = said(title) %}
-        {%- if app %}{% set ns.said = ns.said ~ ' · ' ~ said(app) %}{% endif -%}
-        {%- endif -%}
+        {%- set title = said(state_attr('media_player.living_room_cast', 'media_title') or '') -%}
+        {%- set app = said(state_attr('media_player.living_room_cast', 'app_name') or '') -%}
+        {%- if title %}{% set ns.said = title ~ (' · ' ~ app if app else '') %}{% endif -%}
         {%- endif -%}
         {%- if not ns.said -%}
         {%- set apps = {
