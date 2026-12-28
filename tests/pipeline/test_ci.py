@@ -116,7 +116,11 @@ def test_the_job_that_checks_the_parts_also_runs_when_one_failed():
 
 def make(*arguments: str, **variables: str) -> str:
     """The commands of a target, without running them."""
-    env = {k: v for k, v in os.environ.items() if k not in ("TEST_PART", "COV_REPORT", "MAKEFLAGS")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("TEST_PART", "COV_REPORT", "MAKEFLAGS", "PYTEST_ADDOPTS")
+    }
     done = subprocess.run(
         ["make", "--dry-run", "--no-print-directory", *arguments],
         cwd=REPO,
@@ -131,12 +135,31 @@ def make(*arguments: str, **variables: str) -> str:
 @pytest.mark.skipif(shutil.which("make") is None, reason="no make")
 def test_make_test_runs_the_whole_suite_unless_a_part_is_asked_for():
     whole, part = make("test"), make("test", "COV_REPORT=", TEST_PART="2/3")
+    suite, partly = whole.splitlines()[0], part.splitlines()[0]
 
     assert "--part" not in whole
     assert "--cov-report=term-missing" in whole
     assert "--part=2/3" in part
-    assert part.rstrip().endswith("--cov-report=")
-    assert part.replace("--part=2/3", "").split() == whole.replace("term-missing", "").split()
+    assert partly.endswith("--cov-report=")
+    assert partly.replace("--part=2/3", "").split() == suite.replace("term-missing", "").split()
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="no make")
+def test_make_test_checks_the_floors_of_coverage_for_the_whole_suite_only():
+    check = "python -m tests.pipeline.floors"
+
+    assert make("test").rstrip().endswith(check)
+    assert check not in make("test", TEST_PART="2/3")
+    assert check not in make("test", PYTEST_ADDOPTS="-k one")
+
+
+def test_the_job_that_puts_the_parts_together_checks_the_floors():
+    names = [step.get("name") for step in TOGETHER["steps"]]
+    floors = step(TOGETHER, "tests.pipeline.floors")
+
+    assert names.index(floors["name"]) > names.index("Coverage of the whole suite")
+    assert floors["if"] == "${{ !cancelled() }}"
+    assert "continue-on-error" not in floors
 
 
 # ------------------------------------------------------------------------------------------ ci-ok
