@@ -827,6 +827,8 @@ class GuessFeature(Feature[WindowGuess]):
     the state file (W20)."""
 
     name = "the window guess"
+    shows = None
+    words = "failing_window_guess"
     host: HeatingRuntime
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
