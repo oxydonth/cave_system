@@ -441,6 +441,9 @@ class CorrectionFeature(Feature[None]):
 
     name = "the sensor correction"
     room_keys = (SENSOR_CORRECTION,)
+    # It has no part of its own. What is seen in the rooms' entries ``diagnostics.py`` says.
+    shows = None
+    words = "failing_correction"
     host: HeatingRuntime
 
     def room_configured(

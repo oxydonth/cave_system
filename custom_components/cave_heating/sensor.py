@@ -26,18 +26,13 @@ from .const import HOLIDAY, PREHEAT
 from .entity import HeldEntity, HomeEntity, RoomEntity, View, WatchedEntity
 from .features import DeclaredEntity, Feature
 from .holiday import Phase
+from .home_features import OUTDOOR_TEMPERATURE, SEASON
 from .logic import Reason
 from .mould import Level
 from .preheat import ROUNDING
 from .preheat import State as PreheatState
 from .radiator_check import State as RadiatorState
-from .runtime import (
-    MOULD_RISK,
-    OPEN_WINDOWS,
-    OUTDOOR_TEMPERATURE,
-    SEASON,
-    WATCHED_ROOMS,
-)
+from .runtime import MOULD_RISK, OPEN_WINDOWS, WATCHED_ROOMS
 from .summer import Season
 from .week import Week, week_from_schedule
 
@@ -75,15 +70,6 @@ async def async_setup_entry(
                 RoomTemperatureSensor(runtime, room),
                 LinkLossSensor(runtime, room),
             ]
-        async_add_entities(entities)
-
-    def add_home(keys: set[str]) -> None:
-        entities: list[SensorEntity] = []
-        if OUTDOOR_TEMPERATURE in keys:
-            entities.append(OutdoorTemperatureSensor(runtime))
-        if SEASON in keys:
-            entities.append(SeasonSensor(runtime))
-        runtime.home_extras |= keys
         async_add_entities(entities)
 
     def add_declared(_feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
@@ -129,7 +115,6 @@ async def async_setup_entry(
         async_add_entities(entities)
 
     add(list(runtime.rooms.values()))
-    add_home(runtime.wanted_home_extras())
     add_insights(runtime.wanted_insight_entities())
     add_preheat(runtime.wanted_preheat_sensors())
     add_mould(runtime.wanted_mould_sensors())
@@ -137,7 +122,6 @@ async def async_setup_entry(
     runtime.radiator_rooms |= runtime.wanted_radiator_rooms()
     runtime.register_radiator_adder(add_radiator)
     runtime.register_room_adder(add)
-    runtime.register_home_adder(add_home)
     runtime.register_declared_adder(Platform.SENSOR, add_declared)
     runtime.register_insight_adder(add_insights)
     runtime.register_preheat_adder(add_preheat)
@@ -297,8 +281,8 @@ class RoomTemperatureSensor(HeldEntity, RoomEntity, SensorEntity):
         return None if temperature is None else round(temperature, 1)
 
 
-class _HomeExtra(HomeEntity, SensorEntity):
-    """A home sensor that exists while the file configures it."""
+class _DeclaredSensor(HomeEntity, SensorEntity):
+    """A home sensor of a declaration (``features.py``): it exists while the file asks for it."""
 
     _key: str
 
@@ -309,10 +293,10 @@ class _HomeExtra(HomeEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Gone from the file: unavailable until the registry entry is removed."""
-        return self._key in self.runtime.wanted_home_extras()
+        return (Platform.SENSOR, self._key) in self.runtime.declared_added
 
 
-class OutdoorTemperatureSensor(_HomeExtra):
+class OutdoorTemperatureSensor(_DeclaredSensor):
     """``sensor.cave_outdoor_temperature``: the outdoor temperature as the system sees it.
 
     Unavailable while the source is missing, unavailable, not a number or stale (concept
@@ -342,7 +326,7 @@ class OutdoorTemperatureSensor(_HomeExtra):
         return self.runtime.outdoor_attributes()
 
 
-class SeasonSensor(_HomeExtra):
+class SeasonSensor(_DeclaredSensor):
     """``sensor.cave_season``: ``heating``, ``summer`` or ``unknown`` (rule S4)."""
 
     _key = SEASON
@@ -359,15 +343,6 @@ class SeasonSensor(_HomeExtra):
     def extra_state_attributes(self) -> dict[str, Any]:
         """``since``, ``streak``, ``held`` and ``weather``."""
         return self.runtime.season_attributes()
-
-
-class _DeclaredSensor(_HomeExtra):
-    """A home sensor of a declaration (``features.py``)."""
-
-    @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return (Platform.SENSOR, self._key) in self.runtime.declared_added
 
 
 class HolidaySensor(_DeclaredSensor):
@@ -446,6 +421,8 @@ class OpenWindowsSensor(_DeclaredSensor):
 
 #: The class of each declared sensor of the home, by its key.
 DECLARED_SENSORS: Final[dict[str, type[_DeclaredSensor]]] = {
+    OUTDOOR_TEMPERATURE: OutdoorTemperatureSensor,
+    SEASON: SeasonSensor,
     HOLIDAY: HolidaySensor,
     WATCHED_ROOMS: WatchedRoomsSensor,
     OPEN_WINDOWS: OpenWindowsSensor,

@@ -18,10 +18,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.template import Template
 
-from custom_components.cave_heating.book import RoomDay
+from custom_components.cave_heating.book import Book, RoomDay
 from custom_components.cave_heating.builtin_features import BOOK_KEY
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
-from custom_components.cave_heating.diagnostics import redacted
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from tests.cave_heating.fakes import FakeHome, config, room
 from tools.render_dashboard import insights_template, parse_home
 
@@ -949,17 +949,25 @@ async def test_the_book_has_no_entity_and_is_not_in_the_diagnostics(
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await started(home, freezer, "2026-12-02 23:00")
     await contact(home, freezer, "2026-12-02 23:10", "on")
     await contact(home, freezer, "2026-12-02 23:20", "off")
     await until(home, freezer, "2026-12-03 00:05")
-    assert days(hass_storage)
+    assert days(hass_storage)["2026-12-02"]["rooms"]["hall"]
     registry = er.async_get(hass)
     loaded = hass.config_entries.async_entries(DOMAIN)[0]
     ids = [item.unique_id for item in er.async_entries_for_config_entry(registry, loaded.entry_id)]
     assert not [unique for unique in ids if "opening" in unique or "book" in unique]
-    download = json.dumps(redacted(home.runtime().diagnostics()), default=str)
-    assert "openings" not in download
-    assert "contact_open" not in download
-    assert '2026-12-02": {"run"' not in download
+    download = await async_get_config_entry_diagnostics(hass, loaded)
+    shown = json.dumps(download, default=str)
+    line = days(hass_storage)["2026-12-02"]["rooms"]["hall"]
+    for found in ("openings", "contact_open", '"2026-12-02"', line, "Hall"):
+        assert found not in shown, found
+    # It is the same whatever the book and the insights' figures hold.
+    runtime = home.runtime()
+    assert (runtime._book.instance, runtime._insights.saved) != (None, None)
+    monkeypatch.setattr(runtime._book, "instance", Book())
+    monkeypatch.setattr(runtime._insights, "saved", None)
+    assert await async_get_config_entry_diagnostics(hass, loaded) == download

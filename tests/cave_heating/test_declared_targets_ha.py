@@ -117,6 +117,11 @@ async def away_and_off(flat: Flat) -> None:
     await flat.mode("off")
 
 
+async def away_and_off_with_guests(flat: Flat) -> None:
+    await away_with_guests(flat)
+    await flat.mode("off")
+
+
 async def away_with_guests(flat: Flat) -> None:
     await flat.leave()
     flat.home.set(GUEST, "on")
@@ -162,6 +167,11 @@ REFUSALS: Final[dict[str, tuple[Callable[[Flat], Awaitable[None]], Act, str]]] =
     "on our way, somebody home": (in_order, ON_THE_WAY, "on_our_way_not_set_back"),
     "on our way, a holiday planned": (planned, ON_THE_WAY, "on_our_way_not_set_back"),
     "on our way, the heating off": (away_and_off, ON_THE_WAY, "on_our_way_heating_off"),
+    "on our way, the heating off and guests": (
+        away_and_off_with_guests,
+        ON_THE_WAY,
+        "on_our_way_heating_off",
+    ),
     "on our way, guests": (away_with_guests, ON_THE_WAY, "refused_guest_mode"),
     "holiday, no dates": (in_order, HOLIDAY, "holiday_dates_missing"),
     "holiday, no start": (only_the_end, HOLIDAY, "holiday_dates_missing"),

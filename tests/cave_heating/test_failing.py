@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, Final
+from unittest.mock import Mock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -15,7 +16,8 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.cave_heating import home_features, runtime
 from custom_components.cave_heating.builtin_features import DryAirFeature, MouldFeature
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
-from custom_components.cave_heating.failing import FAILING_TOLD, RANGES, WORDS, words
+from custom_components.cave_heating.failing import FAILING_TOLD, RANGES, words
+from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.guest_mode import GuestMode
 from custom_components.cave_heating.holiday import Holiday
 from custom_components.cave_heating.language import ENGLISH, GERMAN, SETTING
@@ -359,6 +361,53 @@ async def test_a_presence_that_cannot_be_read_counts_as_somebody_at_home(
     assert notice(hass) is None
 
 
+# --- each feature --------------------------------------------------------------------------------
+
+#: What an entity or the download asks of a feature, and what is asked when a hook has failed.
+NOT_HOOKS: Final = {"is_on", "attributes", "turn", "reports", "download", "step_failed"}
+
+
+async def test_each_feature_can_fail_in_every_hook_and_the_heating_goes_on(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """The real ones, one after the other: a room that is set to another temperature gets it,
+    nothing but the feature fails, and once its hooks work again nothing does."""
+    hooks = [
+        name
+        for name, item in vars(Feature).items()
+        if callable(item) and not name.startswith("_") and name not in NOT_HOOKS
+    ]
+    assert len(hooks) > 20
+    await home.thermostat(LIVING, target=21.0)
+    trv = await home.thermostat(BED, target=21.0)
+    home.set(PERSON, "home")
+    home.set(HELPER, "off")
+    applied = with_presence()
+    await home.start(applied)
+    controller = home.runtime()
+    assert len(controller._features) > 15
+    for number, feature in enumerate(controller._features):
+        for hook in hooks:
+            setattr(feature, hook, Mock(side_effect=LookupError(hook)))
+        await home.reload(applied)
+        wanted = 22.0 if number % 2 else 20.0
+        await hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {"entity_id": "climate.cave_bedroom", "temperature": wanted},
+            blocking=True,
+        )
+        await home.settle()
+        assert trv.target_temperature == wanted, feature.name
+        failing = controller.diagnostics()["failing"]
+        assert f"{feature.name}: its evaluation" in failing
+        assert [name for name in failing if not name.startswith(f"{feature.name}: ")] == []
+        for hook in hooks:
+            delattr(feature, hook)
+        await home.reload(applied)
+        assert controller.diagnostics()["failing"] == {}, feature.name
+
+
 # --- the words -----------------------------------------------------------------------------------
 
 
@@ -368,10 +417,10 @@ async def test_every_feature_has_its_words_in_both_languages(
     await thermostats(home)
     await home.start(every_feature())
     controller = home.runtime()
-    names = {feature.name for feature in controller._features} | {RANGES}
     own = {feature.name: feature.words for feature in controller._features if feature.words}
-    assert names == set(WORDS) | set(own), "without words it is told by its name in the code"
-    assert not set(WORDS) & set(own), "in one place"
+    names = {feature.name for feature in controller._features}
+    assert names == set(own), "without words it is told by its name in the code"
+    names.add(RANGES)  # no feature's
     for name in names:
         said = [words(f"{name}: its start", language, str, own) for language in (ENGLISH, GERMAN)]
         assert all(said)

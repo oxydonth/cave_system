@@ -1519,6 +1519,9 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
     # The pre-heat's step follows the rooms' decisions at once.
     after = ("the pre-heat",)
     key = "insights"
+    # When somebody was home can be read from the figures (section 5.8, Y7).
+    shows = None
+    words = "failing_insights"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -2102,6 +2105,9 @@ class BookFeature(Feature[Book]):
     name = "the book of days"
     # It keeps what they say (section 5.8).
     after = ("the mould guard", "the window guess")
+    # Openings, days and rooms: when somebody was home can be read from them (section 5.8, Y7).
+    shows = None
+    words = "failing_book"
     host: HeatingRuntime
 
     def __init__(
