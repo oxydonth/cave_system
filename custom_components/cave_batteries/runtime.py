@@ -516,11 +516,13 @@ class BatteriesRuntime:
                 )
                 return
         except Exception as err:  # a notification never stops the rules
-            _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
+            _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, type(err).__name__)
         try:
             await self.hass.services.async_call("persistent_notification", "create", data)
         except Exception as err:  # said in the log only
-            _LOGGER.error("The message about the batteries could not be shown (%s)", err)
+            _LOGGER.error(
+                "The message about the batteries could not be shown (%s)", type(err).__name__
+            )
 
 
 def to_buy(batteries: list[Battery]) -> list[tuple[str, int]]:
