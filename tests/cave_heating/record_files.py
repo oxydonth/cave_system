@@ -36,6 +36,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import storage as ha_storage
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.util import dt as dt_util
 
@@ -447,8 +448,8 @@ class Record:
             if entry.name is not None:
                 says["the person's own name"] = entry.name
             entity = objects.get(entry.entity_id)
-            if entity is not None and entity._unrecorded_attributes:
-                says["not recorded"] = ", ".join(sorted(entity._unrecorded_attributes))
+            if entity is not None and (left_out := _not_recorded(entity)):
+                says["not recorded"] = ", ".join(sorted(left_out))
             here[entry.entity_id] = says
         self.entities.note(self.moments, here)
 
@@ -495,6 +496,14 @@ class Record:
             block, name = _place(path)
             says.setdefault(block, {})[name] = _marked(value, *_followed(given, path))
         self.download.note(self.moments, says)
+
+
+def _not_recorded(entity: Entity) -> frozenset[str]:
+    """What the recorder is told to leave out, but for what Home Assistant leaves out of every
+    entity of the kind. ``_unrecorded_attributes`` is read once, when the class is made: set on
+    the object, it says the same and the recorder keeps the attribute."""
+    told = entity._state_info["unrecorded_attributes"]
+    return told - entity._entity_component_unrecorded_attributes
 
 
 _MISSING: Final = object()
