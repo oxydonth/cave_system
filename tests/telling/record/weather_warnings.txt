@@ -429,341 +429,429 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cav
 ## warning of level 2, en, script failing
 script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 
 ## warning of level 2, en, script failing, two recipients
 script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 
 ## warning of level 3, en, script failing
 script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
 
 ## warning of level 3, en, script failing, two recipients
 script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
 
 ## advance information, en, script failing
 script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "tag": "cave_dwd_frost", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
 
 ## advance information, en, script failing, two recipients
 script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
 
 ## level from later, en, script failing
 script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
 
 ## level from later, en, script failing, two recipients
 script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
 
 ## warning and taken back, en, script failing
 script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 script.cave_notify_clear {"notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## warning and taken back, en, script failing, two recipients
 script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## pollen in the morning, en, script failing
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen in the morning, en, script failing, two recipients
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen and taken back, en, script failing
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## pollen and taken back, en, script failing, two recipients
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## test action storm level 3, en, script failing
 script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
 
 ## test action storm level 3, en, script failing, two recipients
 script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
 
 ## test action pollen level 2, en, script failing
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
 
 ## test action pollen level 2, en, script failing, two recipients
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
 
 ## warning of level 2, de, script failing
 script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 
 ## warning of level 2, de, script failing, two recipients
 script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 
 ## warning of level 3, de, script failing
 script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
 
 ## warning of level 3, de, script failing, two recipients
 script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
 
 ## advance information, de, script failing
 script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
 
 ## advance information, de, script failing, two recipients
 script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
 
 ## level from later, de, script failing
 script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
 
 ## level from later, de, script failing, two recipients
 script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
 
 ## warning and taken back, de, script failing
 script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 script.cave_notify_clear {"notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## warning and taken back, de, script failing, two recipients
 script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## pollen in the morning, de, script failing
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen in the morning, de, script failing, two recipients
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen and taken back, de, script failing
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## pollen and taken back, de, script failing, two recipients
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## test action storm level 3, de, script failing
 script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
 
 ## test action storm level 3, de, script failing, two recipients
 script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
 
 ## test action pollen level 2, de, script failing
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
 
 ## test action pollen level 2, de, script failing, two recipients
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
 
 ## warning of level 2, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 
 ## warning of level 2, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 
 ## warning of level 3, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
 
 ## warning of level 3, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
 
 ## advance information, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
 
 ## advance information, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
 
 ## level from later, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
 
 ## level from later, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
 
 ## warning and taken back, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## warning and taken back, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## pollen in the morning, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen in the morning, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen and taken back, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## pollen and taken back, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## test action storm level 3, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
 
 ## test action storm level 3, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
 
 ## test action pollen level 2, en, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
 
 ## test action pollen level 2, en, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
 
 ## warning of level 2, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 
 ## warning of level 2, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 
 ## warning of level 3, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
 
 ## warning of level 3, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
 
 ## advance information, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
 
 ## advance information, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
 
 ## level from later, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
 
 ## level from later, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
 
 ## warning and taken back, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## warning and taken back, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
 
 ## pollen in the morning, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen in the morning, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 
 ## pollen and taken back, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## pollen and taken back, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
 
 ## test action storm level 3, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
 
 ## test action storm level 3, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
 
 ## test action pollen level 2, de, script missing
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
 
 ## test action pollen level 2, de, script missing, two recipients
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
 log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
