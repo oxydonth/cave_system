@@ -40,7 +40,9 @@ from custom_components.cave_heating.features import (
     Feature,
     OptionalFeature,
 )
+from custom_components.cave_heating.home_features import PresenceFeature
 from custom_components.cave_heating.insights import InsightsConfig
+from custom_components.cave_heating.logic import PresenceReadings
 from custom_components.cave_heating.number import DECLARED_NUMBERS
 from custom_components.cave_heating.runtime import (
     HOME_ENTITIES,
@@ -812,6 +814,47 @@ async def test_who_is_at_home_is_not_in_the_download(
     shown = json.dumps(away, default=str)
     for found in (*phones, "not_home"):
         assert found not in shown, found
+
+
+@pytest.mark.parametrize(
+    ("broken", "fails"),
+    [
+        (PresenceReadings, "to_dict"),
+        (PresenceFeature, "store_home"),
+        (PresenceFeature, "read_home"),
+        (PresenceFeature, "residents"),
+    ],
+    ids=lambda value: getattr(value, "__name__", value),
+)
+@pytest.mark.parametrize("before", ["home", "not_home"])
+async def test_a_presence_that_fails_says_no_more_in_the_download(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: type[Any],
+    fails: str,
+    before: str,
+) -> None:
+    """Whoever was at home before it failed, and whoever is while it does."""
+    phone = "device_tracker.first_phone"
+    home.set(phone, before)
+    await thermostats(home)
+    entry = await home.start(every_feature() | {"presence": [phone]})
+    whole = (await async_get_config_entry_diagnostics(hass, entry))["home"]
+
+    def raises(*_args: Any) -> None:
+        raise RuntimeError(phone)
+
+    monkeypatch.setattr(broken, fails, raises)
+    for now in ("not_home", "home"):
+        home.set(phone, now)
+        await home.settle()
+        shown = await async_get_config_entry_diagnostics(hass, entry)
+        assert shown["home"] == whole
+        assert whole["presence"] == whole["nobody_home_since"] == REDACTED
+        assert shown["occupied"] == REDACTED
+        assert shown["failing"]
+        assert (phone in json.dumps(shown), "not_home" in json.dumps(shown)) == (False, False)
 
 
 # --- sending -------------------------------------------------------------------------------------

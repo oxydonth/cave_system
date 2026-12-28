@@ -3561,6 +3561,11 @@ class HeatingRuntime:
         stored = self._serialize()
         reported, shown = self._feature_reports(stored)
         timing = self.config.timing
+        # Every feature's keys, also those it could not give and that the state file leaves out.
+        home = dict(stored["home"])
+        for feature in self._features:
+            for key in feature.home_keys:
+                home.setdefault(key, None)
         state = {
             "loaded": self.loaded,
             "started": self._started,
@@ -3569,7 +3574,7 @@ class HeatingRuntime:
             # now on the shared paths, each with the kind of error only (issue #166).
             "stored_state_unreadable": unreadable(self.hass, DOMAIN),
             "failing": {_unnamed(name): kind for name, kind in self._failing.kinds.items()},
-            "home": stored["home"],
+            "home": home,
             "occupied": self.away.occupied(now),
             # The places of the features' parts, as they were: ``reported`` fills them.
             "outdoor_temperature": None,
