@@ -76,6 +76,10 @@ the dashboard may name an area.
   Everything else waits until 07:00 and is sent if it has not ended.
 - When a warning has ended or the DWD takes it back, its message disappears from the phone. No new message comes.
 - A message of level 3 or 4 also asks for the TV.
+- If the notification script is missing or fails for every recipient, the message is shown in Home Assistant's own
+  notifications instead, and is removed there when the warning ends. This holds for the pollen message and
+  `cave_dwd.test` too. No phone gets that message, also not once the script works again, and a restart of Home
+  Assistant removes it; the dashboard still shows the warning.
 - Advance information sends nothing once a firm message of the same event was sent.
 
 ## Pollen

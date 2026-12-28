@@ -1,7 +1,7 @@
 """The laundry's messages and removals wait for each other, and so do those about care in the
 laundry and the cooling. A call of a script that hangs holds the laundry's next one back for 20
 seconds a recipient and no longer, and a removal never overtakes its message (work package 119,
-mistake 3).
+mistake 3). The weather warnings give each call the same 20 seconds.
 
 The clock is frozen: asyncio's time limits pass only when a test lets time pass."""
 
@@ -15,9 +15,11 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_fire_time_changed
 
 from tests.cave_cooling.fakes import COOLING, Cooling
+from tests.cave_dwd import rig as dwd_rig
 from tests.cave_laundry.test_integration import BUTTON, DRYER_POWER, FILE, SENSOR, Home
 from tests.packages.helpers import load_package
 from tests.telling.test_record import runtime_of
@@ -227,3 +229,39 @@ async def test_a_message_that_waits_is_sent_once_after_an_unload(
     await passes(home, 20)
     assert sent == [DONE, OVERLOAD]
     await hass.async_block_till_done()
+
+
+async def test_a_weather_warnings_call_has_20_seconds_too(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, stuck: asyncio.Event
+) -> None:
+    """Both calls hang: each recipient's is given up, then the message and, later, its removal
+    are done in the UI."""
+    called: list[str] = []
+
+    async def hangs(call: ServiceCall) -> None:
+        called.append(call.data["notify_service"])
+        await stuck.wait()
+
+    assert await async_setup_component(hass, "persistent_notification", {})
+    hass.services.async_register("script", "cave_notify", hangs)
+    hass.services.async_register("script", "cave_notify_clear", hangs)
+    notices = persistent_notification._async_get_or_create_notifications(hass)
+    with dwd_rig.service() as service:
+        home = dwd_rig.Home(hass, freezer, service)
+        file = f"version: 1\nrecipients:\n  - {ONE}\n  - {TWO}\n"
+        await home.start(dwd_rig.at(1, 8), file, stub=False)
+        runtime = home.entry.runtime_data
+        for tell, shown in (
+            (lambda: runtime.async_send("Title", "Text", "cave_dwd_storm"), ["cave_dwd_storm"]),
+            (lambda: runtime.async_clear("cave_dwd_storm"), []),
+        ):
+            called.clear()
+            task = hass.async_create_task(tell())
+            await spin()
+            await passes(home, 18)
+            assert called == [ONE]
+            await passes(home, 3)
+            assert called == [ONE, TWO]
+            await passes(home, 21)
+            assert task.done()
+            assert list(notices) == shown

@@ -5061,7 +5061,11 @@ The region is in the DWD entry's title, the device's name, the entity IDs, the a
   - The first call of a firm warning's message of level 3 or 4 sets `tv: true` (rule F14 of work package 82); level 2 and below and advance information do not. `cave_dwd.test` does the same.
   - It holds no text of the DWD and no place, because it passes the phone makers' push services and lies on a locked screen. It is sent, home or away, without saying which.
 - **U9 The DWD's text** is shown on "More" only, in German and marked as such: folded to one line, cut at 500 characters, and escaped so that no Markdown, HTML, link or template in it works.
-- **U11 It only tells.** It calls `script.cave_notify` and `script.cave_notify_clear` and nothing else, and nothing that switches reads it.
+- **U11 It only tells.** It calls `script.cave_notify` and `script.cave_notify_clear`, and nothing that switches reads it.
+  When no recipient's call of `script.cave_notify` works, because the script is missing, fails or is given up (U6), the message is shown in Home Assistant's own notifications (`persistent_notification.create`) under the id of the message, so it replaces one there and never stands beside it.
+  When no call of `script.cave_notify_clear` works, it is dismissed there (`persistent_notification.dismiss`).
+  This holds for the warnings, the morning message of U20 and `cave_dwd.test`, and it calls nothing else.
+  Such a message counts as sent (U6): it is not sent to the phones later, and a restart of Home Assistant removes it from there, as it does every notification of its own.
 
 ### 22.5 Configuration and entities
 

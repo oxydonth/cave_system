@@ -27,6 +27,7 @@ SETS = {
     "custom_components/cave_cooling/runtime.py": 2,
     "custom_components/cave_cooling/telling.py": 1,
     "custom_components/cave_costs/runtime.py": 1,
+    "custom_components/cave_dwd/telling.py": 1,
     "custom_components/cave_heating/builtin_features.py": 1,
     "custom_components/cave_heating/room_features.py": 1,
     "custom_components/cave_heating/runtime.py": 3,

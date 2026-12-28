@@ -2,8 +2,9 @@
 section 22).
 
 The rules are in ``reader.py`` and ``events.py``. They are asked every minute, at the start of
-Home Assistant and when one of the DWD's sensors changes. It calls ``script.cave_notify`` and
-``script.cave_notify_clear`` and nothing else (U11).
+Home Assistant and when one of the DWD's sensors changes. It only tells, through ``telling.py``:
+``script.cave_notify`` and ``script.cave_notify_clear``, and Home Assistant's own notifications
+when no call of a script worked (U11).
 
 The region stays in Home Assistant's own entry (U12): nothing here logs an entity ID, a title, an
 attribute or the text of an error, any of which can hold it.
@@ -33,20 +34,12 @@ from homeassistant.util import dt as dt_util
 
 from . import events as rules
 from . import reader, sources
-from .const import (
-    APPLIED_FILE_PARTS,
-    CLEAR_SCRIPT,
-    DOMAIN,
-    NOTIFY_SCRIPT,
-    OPEN_WINDOWS,
-    STORAGE_KEY,
-    STORAGE_VERSION,
-)
-from .language import current, written
+from .const import APPLIED_FILE_PARTS, DOMAIN, OPEN_WINDOWS, STORAGE_KEY, STORAGE_VERSION
 from .messages import body, windows_of
 from .pollen_runtime import PollenRuntime
 from .schema import ConfigError, DwdConfig, load_file
 from .stored import async_load, read_part
+from .telling import Note, clear, send
 from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
@@ -415,59 +408,16 @@ class DwdRuntime:
     async def async_tell(self, message: rules.Message, tag: str, title: str) -> None:
         """One message for each of ``recipients``, or one to the helper's phone, in the
         setting's language. The first call of a warning of level 3 or 4 also asks for the TV."""
-        language = current(self.hass)
         said = body(message, dt_util.utcnow(), dt_util.get_default_time_zone(), self.windows())
-        data = {
-            "title": written(say(title), language),
-            "message": written(said, language),
-            "notification_id": tag,
-            "tag": tag,
-        }
-        await self._notify(data, asks_tv=message.tv)
+        await self._notify(Note(say(title), said, tag, tag=tag, tv=message.tv))
 
     async def async_send(self, title: str, message: str, tag: str) -> None:
         """One message under ``tag`` to the recipients; it asks for no TV."""
-        data = {"title": title, "message": message, "notification_id": tag, "tag": tag}
-        await self._notify(data, asks_tv=False)
+        await self._notify(Note(title, message, tag, tag=tag))
 
-    async def _notify(self, data: dict[str, Any], *, asks_tv: bool) -> None:
-        sent = False
-        for index, service in enumerate(self.config.recipients or (None,)):
-            extra: dict[str, Any] = {} if service is None else {"notify_service": service}
-            if asks_tv and not index:
-                extra["tv"] = True
-            sent = await self._call(NOTIFY_SCRIPT, {**data, **extra}) or sent
-        if not sent:
-            shown = {key: data[key] for key in ("title", "message", "notification_id")}
-            await self._in_ui("create", shown)
+    async def _notify(self, note: Note) -> None:
+        await send(self.hass, note, self.config.recipients, limit=CALL_WAIT)
 
     async def async_clear(self, tag: str) -> None:
         """Take the message with ``tag`` from the interface and from every recipient's phone."""
-        sent = False
-        for service in self.config.recipients or (None,):
-            extra = {} if service is None else {"notify_service": service}
-            data = {"notification_id": tag, "tag": tag, **extra}
-            sent = await self._call(CLEAR_SCRIPT, data) or sent
-        if not sent:
-            await self._in_ui("dismiss", {"notification_id": tag})
-
-    async def _call(self, script: str, data: dict[str, Any]) -> bool:
-        """A recipient that fails does not keep the others from the message."""
-        try:
-            if not self.hass.services.has_service("script", script):
-                _LOGGER.warning("script.%s does not exist: nothing is sent", script)
-                return False
-            async with asyncio.timeout(CALL_WAIT):
-                await self.hass.services.async_call("script", script, data, blocking=True)
-        except Exception as err:  # a notification never stops the rules
-            _LOGGER.warning("script.%s failed (%s)", script, type(err).__name__)
-            return False
-        return True
-
-    async def _in_ui(self, service: str, data: dict[str, Any]) -> None:
-        try:
-            await self.hass.services.async_call(
-                "persistent_notification", service, data, blocking=True
-            )
-        except Exception as err:  # as above
-            _LOGGER.warning("persistent_notification.%s failed (%s)", service, type(err).__name__)
+        await clear(self.hass, tag, self.config.recipients, limit=CALL_WAIT)
