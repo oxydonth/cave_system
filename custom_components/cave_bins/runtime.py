@@ -2,9 +2,8 @@
 
 The rules are in ``due.py``. It is asked every minute, at the start of Home Assistant, after the
 dates changed and when the holiday's state changes, so that a restart or a jump of the clock into
-the evening sends what is due (T3). It calls only ``script.cave_notify`` and, without that
-script, ``persistent_notification.create``. No title, place or address of the calendar reaches
-it: it reads dates and bin ids only (T7).
+the evening sends what is due (T3). It sends through ``telling.py`` alone. No title, place or
+address of the calendar reaches it: it reads dates and bin ids only (T7).
 
 With ``form`` it keeps its own dates, which the city's form (``form.py``) and ``bins-dates.json``
 both feed, by the rules of ``renewal.py``. The calendar the form gives out holds the address: it
@@ -17,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -42,7 +41,6 @@ from .const import (
     DOMAIN,
     HOLIDAY_ENTITY,
     HOLIDAY_STATE,
-    NOTIFY_SCRIPT,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
@@ -61,7 +59,7 @@ from .due import (
 )
 from .form import FORM_CHANGED, NOT_A_CALENDAR, FormError, fetch
 from .ics import CalendarError, read
-from .language import Date, Joined, current, written
+from .language import Date, Joined
 from .renewal import (
     State,
     failed,
@@ -76,6 +74,7 @@ from .renewal import (
 )
 from .schema import BinsConfig, ConfigError, Form, load_file
 from .stored import async_load, read_part
+from .telling import Note, send
 from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
@@ -390,7 +389,6 @@ class BinsRuntime:
 
     async def _notify(self, message: Message) -> None:
         """One message to the helper's phone, in the setting's language."""
-        language = current(self.hass)
         if message.kind == COLLECTION:
             tag = f"{DOMAIN}_collection"
             said = say("tomorrow", names=Joined(message.names))
@@ -403,30 +401,22 @@ class BinsRuntime:
         else:
             tag = f"{DOMAIN}_calendar"
             said = say(message.kind, date=None if message.last is None else Date(message.last))
-        data: Mapping[str, Any] = {
-            "title": written(say("title"), language),
-            "message": written(said, language),
-            "notification_id": tag,
-        }
-        try:
-            if self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                sent = {**data, "tag": tag}
-                if message.kind == COLLECTION:
-                    sent["tv"] = True  # the next day's bins are shown on the TV (section 23.2)
-                # It can wait for the daily summary while the first date it names is at least
-                # two days away: an entry for tomorrow would be read on the day itself.
-                first = None
-                if message.kind == UNKNOWN:
-                    first = message.days[0]
-                elif message.kind == RUNNING_OUT:
-                    first = message.last
-                if first is not None and first >= self.today() + timedelta(days=2):
-                    sent["later"] = True
-                await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
-                return
-        except Exception as err:  # a notification never stops the rules
-            _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, type(err).__name__)
-        try:
-            await self.hass.services.async_call("persistent_notification", "create", dict(data))
-        except Exception as err:  # said in the log only
-            _LOGGER.error("The message about the bins could not be shown (%s)", type(err).__name__)
+        # It can wait for the daily summary while the first date it names is at least two days
+        # away: an entry for tomorrow would be read on the day itself.
+        first = None
+        if message.kind == UNKNOWN:
+            first = message.days[0]
+        elif message.kind == RUNNING_OUT:
+            first = message.last
+        await send(
+            self.hass,
+            Note(
+                say("title"),
+                said,
+                tag,
+                tag=tag,
+                # The next day's bins are shown on the TV (section 23.2).
+                tv=message.kind == COLLECTION,
+                later=first is not None and first >= self.today() + timedelta(days=2),
+            ),
+        )
