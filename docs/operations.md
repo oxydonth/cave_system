@@ -786,7 +786,7 @@ update, or sooner with [the Install button](#the-install-button-in-home-assistan
 decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
 made before that merge followed `ci-ok` alone, while the rehearsal only reported.
 
-[The ARM64 run](#the-arm64-run) belonged to it until 28 December 2026. Since then it runs before the
+The release waited for [the ARM64 run](#the-arm64-run) too until 28 December 2026. Since then it runs before the
 merge of a pull request that changes what can differ by processor, and once a week, and no
 release waits for it: the owner's decision, because it repeated the end-to-end tests with every
 push, and of its nine failures in 200 runs eight had failed on x86-64 as well (the x86-64 run of the ninth was
@@ -2887,9 +2887,11 @@ gh workflow run arm64.yml
 gh run watch
 ```
 
-It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge. A
-branch is merged only when it is up to date with `main`, so a change of an image or a package that
-reaches a release has passed it. It does not run again for the push, and no release waits for it
+It is not part of `ci-ok`: when it ran on a pull request it has to be green on the latest commit
+before the merge. GitHub does not enforce that (the ruleset requires `ci-ok` only), and no later run
+stops the release, so whoever merges looks at the check `arm64` as well. A branch is merged only when
+it is up to date with `main`, so a change of an image or a package merged by this rule has passed it.
+It does not run again for the push, and no release waits for it
 ([When a release is made](#when-a-release-is-made)): what this repository's Python and YAML do is
 the same on both processors, and if that is ever wrong, the weekly run shows it, up to a week
 after the release. The names of its end-to-end artifacts end in `-arm64`.

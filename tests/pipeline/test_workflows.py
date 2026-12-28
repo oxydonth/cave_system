@@ -95,7 +95,7 @@ def test_the_rehearsal_starts_for_every_compose_file_it_uses():
 def test_the_arm64_run_starts_for_what_can_differ_by_processor_and_once_a_week():
     """No push to main runs it and no release waits for it, so its paths have to name everything
     built for a processor: the images, the simulator's image, the locked packages, the
-    provisioning's packages, and the run itself with every workflow and action it uses."""
+    provisioning's packages, and the run itself with the workflow it calls and the actions."""
     triggers = workflow("arm64.yml")[True]
     paths = triggers["pull_request"]["paths"]
     images = {
@@ -120,12 +120,16 @@ def test_the_arm64_run_starts_for_what_can_differ_by_processor_and_once_a_week()
     assert called <= set(paths)
     assert {
         "sim/Dockerfile",
+        "sim/Dockerfile.dockerignore",
+        "pyproject.toml",
         "uv.lock",
         "scripts/provision-host.sh",
         "tests/e2e/**",
         ".github/actions/**",
         ".github/workflows/arm64.yml",
     } <= set(paths)
+    # No other filter that could keep it from starting.
+    assert set(triggers["pull_request"]) == {"paths"}
     # Once a week, on one day.
     [schedule] = triggers["schedule"]
     minute, hour, day, month, weekday = schedule["cron"].split()

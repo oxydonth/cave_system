@@ -19,12 +19,13 @@ name: ARM64
 #   parts took.
 #
 # Not part of `ci-ok`, as the server rehearsal is not. It runs on a pull request that changes what
-# can differ by processor, and has to be green there before the merge (CLAUDE.md); a branch is
-# merged only when it is up to date with main, so what is merged is what ran. It does not run again
-# for the push to main, and the release does not wait for it (the owner's decision of 28 December
-# 2026): it repeated all of e2e.yml, and no failure of it was seen that x86-64 did not have. Once a
-# week it runs on main.
-# Only the pull_request event, never pull_request_target, and no secrets.
+# can differ by processor, and has to be green on its latest commit before the merge (CLAUDE.md).
+# That is a rule GitHub does not enforce: the ruleset asks for `ci-ok` only, so whoever merges looks
+# at this check too. A branch is merged only when it is up to date with main, so what is merged is
+# then what ran. It does not run again for the push to main, and the release does not wait for it
+# (the owner's decision of 28 December 2026): it repeated all of e2e.yml, and of its nine failures
+# in 200 runs eight had failed on x86-64 as well (the x86-64 run of the ninth was cancelled). Once a
+# week it runs on main. Only the pull_request event, never pull_request_target, and no secrets.
 
 on:
   workflow_dispatch:
