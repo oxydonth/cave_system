@@ -1266,8 +1266,6 @@ class _Update:
             return msg("request.not_listed", target=target, installed=installed or msg("checkout"))
         if target not in [version.tag for version in reachable]:
             return msg("request.step", target=target, step=reachable[0])
-        if chosen is None and reachable[0] != newer[0]:
-            return msg("request.step_waits", target=target, step=reachable[0])
         if chosen is None:
             return msg("request.waits", target=target, failed=reachable[0])
         return msg("request.newer", target=target, chosen=chosen)
@@ -1374,7 +1372,11 @@ class _Update:
             return self.no_way_back(msg("back.not_older", release=tag))
         snapshot = state.snapshot_before(ctx, (commit, from_commit), f"{tag}-to-{from_label}")
         self.can_put_back = snapshot is not None
-        self.describe_way_back(tag, commit, from_label, snapshot)
+        # One that is newer than the installed release is not left: it was not tried yet.
+        step = button.next_step(ctx, _server.git, commit)
+        if step is not None and step[0].tag not in known:
+            step = None
+        self.describe_way_back(tag, from_label, snapshot, step)
         if choice is None:
             ctx.say("Nothing was changed. Choose one of the two, or stay on this release.")
             return OK
@@ -1400,11 +1402,14 @@ class _Update:
         return self.switch(tag, commit, from_commit, from_label)
 
     def describe_way_back(
-        self, tag: str, commit: str, from_label: str, snapshot: str | None
+        self,
+        tag: str,
+        from_label: str,
+        snapshot: str | None,
+        step: tuple[_releases.Version, _releases.Version] | None,
     ) -> None:
         """What going back does and what each choice about the state means, before anything."""
         ctx = self.ctx
-        step = button.next_step(ctx, _server.git, commit)
         until = (
             " until a newer one appears."
             if step is None

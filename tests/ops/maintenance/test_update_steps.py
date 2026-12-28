@@ -67,9 +67,9 @@ def fetched(server):
 def waits(step, newest):
     """What every message about a failed step says."""
     return (
-        f"{step} must not be jumped over, so a newer release alone does not end this: {newest} and "
-        f"every other release after {step} wait until {step} is installed (`sudo ./cave update "
-        "--force` tries it again) or a newer release names another one in its place"
+        f"{step} must not be jumped over, so it stays skipped when a newer release appears: "
+        f"{newest} and every other release after it wait until {step} is installed (`sudo "
+        "./cave update --force` tries it again) or a newer release names another one in its place"
     )
 
 
@@ -238,6 +238,22 @@ def test_after_a_way_back_from_a_step_nothing_jumps_over_it(server, run_cave, no
     assert waits(STEP, NEWEST) in night.out
 
 
+def test_a_way_back_says_nothing_of_a_step_that_was_not_tried(server, run_cave, notifications):
+    server.release(BETWEEN)
+    assert run_cave("update").code == 0
+    publish(server, STEP, NEWEST)
+    fetched(server)
+
+    before = run_cave("update", "--back")
+    assert "are then skipped until a newer one appears.\n" in before.out
+    assert "jumped over" not in before.out
+
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+    assert "jumped over" not in notifications()[-1]
+    assert run_cave("update").code == 0
+    assert server.checked_out() == STEP
+
+
 def test_a_failure_over_an_unhealthy_release_says_what_a_step_waits_for(
     server, run_cave, notifications
 ):
@@ -258,21 +274,15 @@ def test_a_failure_over_an_unhealthy_release_says_what_a_step_waits_for(
     assert server.checked_out() == FIRST
 
 
-@pytest.mark.parametrize("beyond", [True, False])
-def test_an_accepted_request_names_the_release_that_failed_not_one_after_it(server, ctx, beyond):
+def test_an_accepted_request_names_the_release_that_failed_not_one_after_it(ctx):
     """The last look before an install, under the lock, for what changed since the request."""
     run = update._Update(ctx, argparse.Namespace())
     run.record.failed[STEP] = {"time": "", "reason": "", "over": _releases.OVER_UNHEALTHY}
-    every = versions(BETWEEN, STEP, NEWEST) if beyond else versions(BETWEEN, STEP)
+    every = versions(BETWEEN, STEP, NEWEST)
 
-    said = run.not_the_request(BETWEEN, _releases.parse_tag(FIRST), every, versions(BETWEEN, STEP))
+    said = run.not_the_request(BETWEEN, _releases.parse_tag(FIRST), every, every[1:])
 
-    assert NEWEST not in said
-    if beyond:
-        assert f"but {STEP}, which must not be jumped over, failed, and the installed" in said
-        assert f"--force` on the server tries {STEP} again" in said
-    else:
-        assert f"only a release newer than {STEP} is installed" in said
+    assert f"but {STEP}, which is newer, failed" in said
 
 
 def test_a_release_after_a_failed_step_that_failed_too_is_not_what_is_skipped(

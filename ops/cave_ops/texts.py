@@ -418,13 +418,13 @@ _add(
 )
 _add(
     "update.step_failed",
-    "{step} must not be jumped over, so a newer release alone does not end this: {newest} and "
-    "every other release after {step} wait until {step} is installed (`sudo ./cave update "
+    "{step} must not be jumped over, so it stays skipped when a newer release appears: {newest} "
+    "and every other release after it wait until {step} is installed (`sudo ./cave update "
     "--force` tries it again) or a newer release names another one in its place",
-    "{step} darf nicht übersprungen werden, eine neuere Version allein ändert daran also nichts: "
-    "{newest} und jede andere Version nach {step} warten, bis {step} installiert ist (`sudo "
-    "./cave update --force` versucht es erneut) oder eine neuere Version eine andere an deren "
-    "Stelle setzt",
+    "{step} darf nicht übersprungen werden und bleibt deshalb auch dann ausgelassen, wenn eine "
+    "neuere Version erscheint: {newest} und jede andere Version danach warten, bis {step} "
+    "installiert ist (`sudo ./cave update --force` versucht es erneut) oder eine neuere Version "
+    "eine andere an deren Stelle setzt",
 )
 _add(
     "update.step_skipped",
@@ -480,16 +480,6 @@ _add(
     "Nicht aktualisiert: Home Assistant wollte {target}. Die neuere Version {failed} ist aber "
     "fehlgeschlagen, während die installierte nicht in Ordnung war. Bis sie wieder in Ordnung ist, "
     "wird nur eine Version installiert, die neuer ist als {failed}. Nichts wurde geändert.",
-)
-_add(
-    "request.step_waits",
-    "Not updated: Home Assistant asked for {target}, but {step}, which must not be jumped over, "
-    "failed, and the installed release is not healthy. Until it is, no release is installed by "
-    "itself; `sudo ./cave update --force` on the server tries {step} again. Nothing was changed.",
-    "Nicht aktualisiert: Home Assistant wollte {target}. {step} darf aber nicht übersprungen "
-    "werden und ist fehlgeschlagen, und die installierte Version ist nicht in Ordnung. Bis sie "
-    "wieder in Ordnung ist, wird keine Version von selbst installiert; `sudo ./cave update "
-    "--force` auf dem Server versucht {step} erneut. Nichts wurde geändert.",
 )
 _add("update.no_tag", "Not updating to {release}: {cause}", "Kein Update auf {release}: {cause}")
 _add(

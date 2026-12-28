@@ -45,7 +45,7 @@ Find the start of the message in the left column.
 | `v… failed on … and is skipped` (journal only, no notification) | The newest release failed before and is not tried again by itself, and no release between it and the installed one is left that has not failed. | Fine. | Nothing, or `sudo ./cave update --force` to try the newest again. |
 | `Installed v… (was v…) … Note: v… failed before and was skipped; v… is the newest release that has not failed` | The newest release failed before, so the newest one between it and the installed release that has not failed was installed instead. | The release named first runs, healthy. | Nothing. A release newer than the failed one is installed by itself; `sudo ./cave update --force` tries the failed one again. |
 | `Installed v… (was v…) … Note: v… must not be jumped over: v… is installed only after it` | The server was behind, and a release in between has to be installed by itself first ([When a change needs two releases](#when-a-change-needs-two-releases)). | The release named first runs, healthy. | Nothing: the next nightly update goes on. `sudo ./cave update` does it at once. |
-| `… v… must not be jumped over, so a newer release alone does not end this: …` (as a note at the end of a notification; after `v… failed on … (…).` in the journal only) | A release that must not be jumped over failed here, or you went back from it, so nothing after it is installed either. What the same message says of skipped releases, that they wait for a newer one, does not hold for this one. | Fine, but the server gets no newer release. | [See to the cause](#when-a-change-needs-two-releases), then `sudo ./cave update --force`, which tries that release again. |
+| `… v… must not be jumped over, so it stays skipped when a newer release appears: …` (as a note at the end of a notification; after `v… failed on … (…).` in the journal only) | A release that must not be jumped over failed here, or you went back from it, so nothing after it is installed either. What the same message says of skipped releases, that they wait for a newer one, does not hold for this one. | Fine, but the server gets no newer release. | [See to the cause](#when-a-change-needs-two-releases), then `sudo ./cave update --force`, which tries that release again. |
 | `Not updating to v… now: \`cave device-check\` holds …` | A device check held a thermostat when the update was about to stop the stack, which would have spoiled the check. Asked right before the switch, after every other check passed. | Unchanged. Not remembered as failed. | Nothing; the next run tries again. Run `cave device-check` by day. A check that was killed leaves its hold until the hold ends by itself (at most four hours). |
 | `Not updating to v… automatically: there is no script token yet` (journal only: without the token the notification cannot reach Home Assistant either) | Nightly updates start only once `./cave bootstrap` has created the script token; see [Without the script token](#without-the-script-token). | Unchanged. | Run `./cave bootstrap`. |
 | `Not updating to v…: cannot read the script token` / `… is not a single line of printable characters` | The script token file is unreadable or damaged. | Unchanged. | Remove `/var/lib/cave/homeassistant/.cave/token` and run `./cave bootstrap` again. |
@@ -819,11 +819,15 @@ it is installed. In special cases:
   release. The messages and the line `Failed` of `cave status` say so.
 - **The installed release is not healthy, and such a release is not healthy here either.** No command
   goes past it: `--force` tries the same one again. When a newer release is known to repair the home,
-  go there by hand, with the commands of [A server older than the broker
+  go there by hand. When the failed update said `Every nightly update tries that again`, first forget the
+  update in flight, with the `python3` line that [Giving up on a way back](#giving-up-on-a-way-back) names:
+  otherwise `cave update` finishes that way back first and checks out the old release again. Then use the commands of [A server older than the broker
   logins](#a-server-older-than-the-broker-logins) and the tag of the release that must not be jumped over in
   place of `v2026.12.21.4`: it is checked out but never started, its `update` runs as root and
-  installs the newest release over the stack that is not healthy. What that section says when the
-  update does not say `Installed` holds here too. This is enough when what the later releases need is
+  installs the newest release over the stack that is not healthy. When the
+  update does not say `Installed`, do as that section says, with one difference: once you have gone back to the
+  release you noted, its own update cannot install the newest one, which still waits for the release
+  that must not be jumped over; so repeat these steps when the cause is gone. This is enough when what the later releases need is
   written by `cave` itself, as the logins are; the reason in `ops/update-steps.txt` says what it is.
   These steps were read from the code and not rehearsed.
 - **It was withdrawn, or its tag is dated ahead**: the oldest release after it takes its place.
