@@ -237,7 +237,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/server/08-unplugged.sh
 
-      - name: "Part power-cut: switched off hard during an update's switch, twice"
+      - name: "Part power-cut: switched off hard during an update's switch, three times"
         if: ${{ !cancelled() }}
         run: tests/server/09-power-cut.sh
 

@@ -18,6 +18,7 @@ repository owned by someone else.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import pwd
@@ -219,6 +220,97 @@ def remove_stale_git_locks(ctx: Context) -> None:
             lock.unlink()
 
 
+# ---------------------------------------------------------------------------- changing the release
+# Git writes a release's files one after the other and flushes none of them, so a power cut leaves
+# modules of two releases, or empty ones, and ``cave`` can often not be imported. The entry script
+# then makes the checkout whole before it imports anything (``cave``, ``_finish_checkout``), and
+# needs two things of every checkout here: the marker, and that ``cave`` itself is whole at every
+# moment and the one of the release from before, which has that step: written last on the way to a
+# release, first on the way back.
+CHECKOUT_MARKER = "cave-checkout"
+"""``.git/cave-checkout``, ``<commit to have whole> <the other commit>``: there from before the
+first file is written until the last is on the disk. In ``.git``, where the script finds it without
+``.env``. The process at work holds a lock on it."""
+ENTRY = "cave"
+
+
+def _mark_checkout(ctx: Context, whole: str, other: str) -> int:
+    """Leave the marker, and return it open and locked. What Git needs to read is flushed first:
+    it does not flush the objects it fetches itself."""
+    sync()
+    marker = ctx.paths.root / ".git" / CHECKOUT_MARKER
+    new = marker.with_name(f"{CHECKOUT_MARKER}.tmp")
+    new.unlink(missing_ok=True)
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # before anyone can see it
+        os.write(fd, f"{whole} {other}\n".encode())
+        if is_root():
+            owner = ctx.paths.root.stat()
+            os.fchown(fd, owner.st_uid, owner.st_gid)
+        os.fsync(fd)
+        os.replace(new, marker)
+        directory = os.open(marker.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _entry_in_index(ctx: Context, commit: str) -> bool:
+    """Say in the index that ``cave`` is already ``commit``'s: Git then leaves the file alone when
+    it checks out that commit."""
+    listed = git(ctx, "ls-tree", commit, "--", ENTRY).stdout.split()
+    if len(listed) != 4:
+        return False
+    entry = f"{listed[0]},{listed[2]},{ENTRY}"
+    return git(ctx, "update-index", "--add", "--cacheinfo", entry).ok
+
+
+def _put_entry(ctx: Context) -> None:
+    """Put the ``cave`` of the index in its place in one step, once it and every file written so far
+    are on the disk."""
+    git(ctx, "update-index", "-q", "--refresh")
+    if not git(ctx, "diff-files", "--name-only", "--", ENTRY).stdout.strip():
+        return
+    prefix = f".git/{CHECKOUT_MARKER}-"
+    written = git(ctx, "checkout-index", "-f", f"--prefix={prefix}", "--", ENTRY)
+    if not written.ok:
+        raise OSError(f"Git does not write {ENTRY}: {written.output.strip()[-300:]}")
+    sync()
+    os.replace(ctx.paths.root / f"{prefix}{ENTRY}", ctx.paths.root / ENTRY)
+    git(ctx, "update-index", "-q", "--refresh")
+
+
+def _checkout_done(ctx: Context, marked: int) -> None:
+    """Every file is written: flush them and remove the marker. Not called after a checkout that
+    failed: the marker then stays, and locked for as long as this process lives, which goes on with
+    the way back."""
+    sync()
+    (ctx.paths.root / ".git" / CHECKOUT_MARKER).unlink()
+    os.close(marked)
+
+
+def check_out(ctx: Context, commit: str, before: str) -> Result:
+    """Check out the release ``commit`` over the clean checkout of ``before``, ``cave`` last. Git
+    refuses, with nothing changed, where a file of the owner's is in the way. Cut off, ``before``
+    is made whole. Raises ``OSError`` when the marker cannot be written, or not be removed: the
+    caller goes back, since the next command would."""
+    remove_stale_git_locks(ctx)
+    marked = _mark_checkout(ctx, before, commit)
+    held = _entry_in_index(ctx, commit)
+    done = git(ctx, "checkout", "--detach", commit)
+    if done.ok:
+        if held:
+            _put_entry(ctx)
+        _checkout_done(ctx, marked)
+    return done
+
+
 def check_out_exactly(
     ctx: Context, commit: str, other: str, *, remove_added: bool
 ) -> tuple[str | None, list[str], list[str]]:
@@ -232,14 +324,29 @@ def check_out_exactly(
     owner's that is byte for byte ``other``'s is among them: checking out ``other`` gives it back).
     """
     remove_stale_git_locks(ctx)
+    marked = None
+    try:
+        marked = _mark_checkout(ctx, commit, other if remove_added else commit)
+        if _entry_in_index(ctx, commit):
+            _put_entry(ctx)  # first: ``other`` may be a release whose ``cave`` repairs nothing
+    except OSError as error:  # the way back goes on without
+        ctx.warn(f"A power cut during this checkout may need a repair by hand: {error}.")
     done = git(ctx, "checkout", "--force", "--detach", commit)
     if not done.ok:
         done = git(ctx, "reset", "--hard", commit)
     if not done.ok:
         return done.output.strip()[-300:] or msg("check.status", status=done.returncode), [], []
-    if not remove_added:
-        return None, [], []
-    added = git(ctx, "diff", "--name-only", "--diff-filter=A", "-z", commit, other)
+    found = _remove_added(ctx, commit, other) if remove_added else (None, [], [])
+    if marked is not None:
+        with contextlib.suppress(OSError):  # left, it names what is checked out now
+            _checkout_done(ctx, marked)
+    return found
+
+
+def _remove_added(ctx: Context, commit: str, other: str) -> tuple[str | None, list[str], list[str]]:
+    """``check_out_exactly``'s second half: the files that ``other`` adds to ``commit``."""
+    # Not as renames, which Git tells apart from added files.
+    added = git(ctx, "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", commit, other)
     if not added.ok:
         cause = added.output.strip()[-300:]
         listed = msg("error.added_unlisted", release=other, cause=cause)

@@ -2892,6 +2892,10 @@ flowchart LR
      What runs and what is on the disk decide that, not the record, which a full disk may have kept from saying it.
      A later run than the one that switched keeps what it replaces as a snapshot, listed before anything is stopped; without room for that it does not put the old state back over the release from before.
      `docs/operations.md`, "Interrupted updates", has every state of an update in flight in one table.
+     A power cut while Git writes the release's files leaves files of both releases, and `cave_ops` that can often not be imported.
+     So before the first file is written the update leaves a mark in the checkout, `.git/cave-checkout` (the commit of the release from before and the other one), and removes it when the last file is on the disk.
+     The script `cave` looks for the mark before it imports anything and first makes the checkout the release from before again, with Git alone; then the recovery goes on as above.
+     The script itself is replaced in one step, last on the way to a release and first on the way back, so it is never half written, and the one that is there can do this.
      A release that has passed the health check of step 2 is installed, also when the record of that could not be written: a mark beside the record, `CAVE_DATA/.cave/ops/proven-healthy` (a symbolic link whose target is the commit), says so, and the next run records it; without the mark a run that was cut off goes back.
      Docker gets up to ten minutes to answer before the way back stops or starts anything.
      A service the heating does not need (`wmbusmeters`) decides nothing here, whether it does not start or exits after every start.
