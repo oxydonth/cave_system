@@ -18,6 +18,8 @@ import pytest
 from playwright.sync_api import Browser, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
+from cave_ops import shown as rules
+from tests.difficult_texts import TEXTS
 from tests.e2e import cards_browser as cards
 from tools import household as household_file
 from tools import render_dashboard
@@ -2222,6 +2224,20 @@ def test_the_tvs_title_is_shown_as_text_cut_and_loads_nothing(browser: Browser) 
     assert card.js("() => window.pwned || null") is None
     assert not [url for url in card.requests if "example.invalid" in url]
     assert card.errors == []
+
+
+def test_the_tvs_title_and_app_are_cleaned_and_cut_as_the_module_does(browser: Browser) -> None:
+    """The card cannot call ``shown.py``: the list of difficult texts goes through both."""
+    card = with_tv(browser)
+    for text in TEXTS:
+        said = rules.cut(rules.cleaned(text), 80)
+        tv_is(card, "on", "playing", media_title=text)
+        line = card.js("() => sr('.tvline').textContent")
+        assert line.partition(" \N{MIDDLE DOT} ")[2] == (said or "Netflix"), ascii(text)
+        tv_is(card, "on", "playing", media_title="x", app_name=text)
+        line = card.js("() => sr('.tvline').textContent")
+        both = f"x \N{MIDDLE DOT} {said}" if said else "x"
+        assert line.partition(" \N{MIDDLE DOT} ")[2] == both, ascii(text)
 
 
 @pytest.mark.parametrize(

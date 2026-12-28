@@ -234,7 +234,7 @@ async def test_the_ui_shows_ui_message_and_the_phone_the_message_as_it_is(
 
     await _call_script(hass, title="Guest mode", message=said, ui_message=escaped, **fields)
 
-    assert shown.messages == [escaped]
+    assert list(shown.written.values()) == [escaped]
     (call,) = phone
     assert call.data["message"] == said
 

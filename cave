@@ -1,9 +1,181 @@
 #!/usr/bin/env python3
-"""Entry point of the ``cave`` command. The work is in ops/cave_ops/ (standard library only)."""
+"""Entry point of the ``cave`` command. The work is in ops/cave_ops/ (standard library only).
+
+What comes before that import: when an update was cut off while Git changed the release (a power
+cut), ops/cave_ops/ holds modules of two releases and can often not be imported, so the recovery
+could not start. ``_finish_checkout`` first makes the checkout whole again, with Git alone. It is
+in this file because everything else may be half written; this one never is
+(``commands/_server.py``, "changing the release").
+"""
 
 import sys
 
 MIN_PYTHON = (3, 11)
+MARKER = "cave-checkout"
+"""``.git/cave-checkout``: there while ``cave`` changes the release, and still there after a cut."""
+MARKER_WAIT = 30.0
+"""Seconds a command waits for a change of the release that is at work: it takes one or two."""
+UPDATE_WAIT = 600.0
+"""``cave update`` waits so long: at boot the watch may have begun the repair on a slow disk, and
+the recovery runs once."""
+MARKER_NOTICE = 5.0
+"""Seconds after which a command that waits says so."""
+MARKER_WAITING = b"cave: another command changes the release; waiting for it ...\n"
+
+
+def _git(root: str, *args: str, stdin: bytes = b"") -> bytes:
+    """What ``git <args>`` prints, run as the owner of the checkout."""
+    import os
+    import pwd
+    import subprocess
+
+    prefix = []
+    owner = os.stat(root).st_uid
+    if os.geteuid() == 0 and owner != 0:
+        prefix = ["runuser", "-u", pwd.getpwuid(owner).pw_name, "--"]
+    argv = [*prefix, "git", *args]  # a list of constants, commits and names, never a shell
+    return subprocess.run(argv, cwd=root, input=stdin, capture_output=True, check=True).stdout  # noqa: S603
+
+
+def _claim(marker: str) -> int:
+    """The marker, open and locked, when it was left by a checkout that was cut off; else -1.
+    The process that changes the release holds the lock as long as it lives."""
+    import contextlib
+    import fcntl
+    import os
+    import time
+
+    # The release check ends itself after 90 seconds, and its unit after two minutes.
+    update = sys.argv[1:2] == ["update"] and "--check" not in sys.argv
+    begun, told = time.monotonic(), False
+    until = begun + (UPDATE_WAIT if update else MARKER_WAIT)
+    while time.monotonic() < until:
+        try:
+            fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:  # none: the normal case
+            return -1
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.fstat(fd).st_nlink:
+                return fd
+        except BlockingIOError:
+            if not told and time.monotonic() - begun >= MARKER_NOTICE:
+                told = True
+                # When nobody reads it any more, that is no reason to end. Not through sys.stderr,
+                # which keeps what it could not write and fails again at the end.
+                with contextlib.suppress(OSError):
+                    os.write(2, MARKER_WAITING)
+            time.sleep(0.1)
+        os.close(fd)
+    return -1
+
+
+def _flush_directory(path: str) -> None:
+    """Have what was created, renamed and removed in ``path`` on the disk."""
+    import os
+
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _finish_checkout(root: str) -> None:
+    """Make the checkout whole after a change of the release that was cut off. The marker names
+    three commits: the one to have whole, which is always the release from before the update, whose
+    ``cave_ops`` then finishes the update as docs/operations.md says ("Interrupted updates"); the
+    other one, whose added files go; and the one that was checked out. Never raises: what follows
+    then fails as it would have."""
+    import os
+    import re
+    import subprocess
+
+    git_dir = os.path.join(root, ".git")
+    marker = os.path.join(git_dir, MARKER)
+    fd = _claim(marker)
+    if fd < 0:
+        return
+    say = sys.stderr.write
+    say("cave: a change of the release was cut off (killed, or a power cut). Finishing it ...\n")
+    try:
+        found = re.fullmatch(rb"([0-9a-f]{40}) ([0-9a-f]{40}) ([0-9a-f]{40})\n", os.read(fd, 200))
+        if found is None:
+            raise ValueError(marker + " does not name three commits")
+        whole, other, start = (commit.decode() for commit in found.groups())
+        try:
+            now = _git(root, "rev-parse", "--verify", "HEAD").decode().strip()
+        except subprocess.CalledProcessError:
+            now = ""  # damaged; written anew below
+        if now not in ("", whole, other, start):
+            # Another release has been checked out since, by hand or by one that has no marker.
+            _git(root, "update-index", "--no-skip-worktree", "cave")  # else Git never looks at it
+            os.unlink(marker)
+            _flush_directory(git_dir)
+            say("cave: nothing to finish: another release has been checked out since.\n")
+            return
+        beside = [MARKER + end for end in (".tmp", "-HEAD", "-cave")]  # begun by what was cut off
+        for name in ("index.lock", "HEAD.lock", "AUTO_MERGE.lock", *beside):
+            if os.path.lexists(os.path.join(git_dir, name)):
+                os.unlink(os.path.join(git_dir, name))
+        # HEAD and the index are written anew, whatever is in them: Git flushes neither.
+        with open(os.path.join(git_dir, "HEAD"), "rb") as file:
+            head = file.read(1000)
+        if re.fullmatch(rb"([0-9a-f]{40}|ref: refs/[^\0]+)\n", head) is None:
+            # Without a HEAD this is no repository to Git, which then does nothing at all.
+            new = os.path.join(git_dir, MARKER + "-HEAD")
+            with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb") as file:
+                file.write(whole.encode() + b"\n")
+                if os.geteuid() == 0:
+                    info = os.stat(root)
+                    os.fchown(file.fileno(), info.st_uid, info.st_gid)
+            os.replace(new, os.path.join(git_dir, "HEAD"))
+        _git(root, "read-tree", whole)
+        _git(root, "update-ref", "--no-deref", "HEAD", whole)
+        _git(root, "update-index", "-q", "--refresh")
+        changed = _git(root, "diff-files", "--name-only", "-z").split(b"\0")
+        rest = [name for name in changed if name not in (b"", b"cave")]
+        _git(root, "checkout-index", "-f", "-z", "--stdin", stdin=b"\0".join(rest))
+        added = _git(root, "diff-tree", "-r", "--name-only", "--diff-filter=A", "-z", whole, other)
+        removed = 0
+        for name in filter(None, added.decode().split("\0")):
+            path = os.path.join(root, name)
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as file:
+                mine = file.read()
+            # Written whole, in part, or with a length and no content yet; else not the release's.
+            if _git(root, "cat-file", "blob", other + ":" + name).startswith(mine.rstrip(b"\0")):
+                os.unlink(path)
+                removed += 1
+                parent = os.path.dirname(path)
+                while parent != root and not os.listdir(parent):
+                    os.rmdir(parent)
+                    parent = os.path.dirname(parent)
+        if b"cave" in changed:
+            _git(root, "checkout-index", "-f", "--prefix=.git/" + MARKER + "-", "--", "cave")
+        os.sync()
+        os.unlink(marker)
+        _flush_directory(git_dir)
+        if b"cave" in changed:
+            # Last, and in one step: the other one may know no marker (commands/_server.py).
+            os.replace(os.path.join(git_dir, MARKER + "-cave"), os.path.join(root, "cave"))
+            _flush_directory(root)
+        say(
+            f"cave: the checkout is {whole[:12]} again, the release from before: {len(rest)} files "
+            f"put back, {removed} of the other release removed.\n"
+        )
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        cause = (getattr(error, "stderr", b"") or b"").decode(errors="replace").strip()
+        say(
+            f"cave: the checkout could not be made whole: {cause or error}. As root, `cave` tries "
+            "again each time. By hand, as the owner of the checkout: remove `.git/index` and "
+            "`.git/*.lock`, `git read-tree <the other release>`, `git checkout --force --detach "
+            "<the release from before>`, then remove `.git/cave-checkout` (docs/operations.md, "
+            "Interrupted updates).\n"
+        )
+    finally:
+        os.close(fd)
 
 
 def _main() -> int:
@@ -26,6 +198,7 @@ def _main() -> int:
     if os.geteuid() == 0:
         sys.dont_write_bytecode = True
     root = Path(__file__).resolve().parent
+    _finish_checkout(str(root))
     sys.path.insert(0, str(root / "ops"))
     from cave_ops.cli import main
 

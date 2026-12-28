@@ -3063,27 +3063,35 @@ TV_TITLE_LIMIT = 80
 _PUNCTUATION = "([!-/:-@\\\\[-`{-~])"
 # A backslash and the found character, as a string of Jinja, which reads its escapes once more.
 _ESCAPED = r"\\\\\\1"
+# The general blocks of combining marks, as a string of Jinja.
+_MARK = r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]"
 
 
 def tv_template(tv: tv_file.Tv) -> str:
     """The lines of rule F3 under the TV's name: what is on, or that it is off. A title and an
-    app's name are a stranger's text (rule F4): white space folded, cut and escaped."""
+    app's name are a stranger's text (rule F4): cleaned, cut and escaped as ``shown.py`` does it,
+    but that only the combining marks of the general blocks are counted."""
     apps = ",\n".join(f"  '{app}': '{name}'" for app, name in TV_APPS.items())
     name = json.dumps(markdown_text(tv.name), ensure_ascii=False)
     playing = ""
     if tv.cast is not None:
         playing = (
             f"{{%- if states('{tv.cast}') in ['playing', 'paused', 'buffering'] -%}}\n"
-            f"{{%- set title = state_attr('{tv.cast}', 'media_title') -%}}\n"
-            f"{{%- set app = state_attr('{tv.cast}', 'app_name') -%}}\n"
-            "{%- if title %}{% set ns.said = said(title) %}\n"
-            "{%- if app %}{% set ns.said = ns.said ~ ' \u00b7 ' ~ said(app) %}{% endif -%}\n"
-            "{%- endif -%}\n"
+            f"{{%- set title = said(state_attr('{tv.cast}', 'media_title') or '') -%}}\n"
+            f"{{%- set app = said(state_attr('{tv.cast}', 'app_name') or '') -%}}\n"
+            "{%- if title %}{% set ns.said = title ~ (' \u00b7 ' ~ app if app else '') %}"
+            "{% endif -%}\n"
             "{%- endif -%}\n"
         )
     return _with_helpers(
+        f"{{%- set mark = '{_MARK}' -%}}\n"
         "{%- macro said(value) -%}\n"
-        "{%- set text = (value | string).split() | join(' ') -%}\n"
+        "{%- set seen = namespace(text='') -%}\n"
+        "{%- for c in (value | string).split() | join(' ') if c.isprintable() -%}\n"
+        "{%- set seen.text = seen.text ~ c -%}\n"
+        "{%- endfor -%}\n"
+        "{%- set text = (seen.text\n"
+        "  | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\\\1')).split() | join(' ') -%}\n"
         f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
         f"{{% set text = text[:{TV_TITLE_LIMIT - 1}].rstrip() ~ '\u2026' %}}{{% endif -%}}\n"
         f"{{{{ cave_escaped(text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')) }}}}\n"

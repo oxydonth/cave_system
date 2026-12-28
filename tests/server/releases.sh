@@ -23,8 +23,9 @@
 #   r4  r2's Compose file again, plus a file that only this release has and a comment line of its
 #       own in homeassistant/configuration.yaml: a healthy release that restarts Home Assistant
 #       alone, for the switch that the power cut interrupts, and the one that used-home stops,
-#       whose way back has to remove that file
-#   r5  r2's Compose file and configuration.yaml, and a file of its own instead of r4's: the
+#       whose way back has to remove that file. Its cave has a module that cli.py imports and Git
+#       writes after cli.py: cut off between the two, a checkout leaves a cave that cannot start
+#   r5  r2's Compose file, configuration.yaml and cave, and a file of its own instead of r4's: the
 #       healthy release that the Install button in Home Assistant installs (part update-button),
 #       which changes nothing a service runs, so Home Assistant keeps running
 #   r6  r5 with r3's broker: a release that does not become healthy, installed from Home
@@ -109,18 +110,22 @@ commit r3 "Rehearsal release 3: the broker's health check cannot log in"
 
 git checkout --quiet refs/rehearsal/r2 -- compose.yaml
 echo "A file that only release 4 of the rehearsal has." > rehearsal-release-4.txt
-git add rehearsal-release-4.txt
+module=ops/cave_ops/rehearsal_release_4.py
+echo '"""A module that only release 4 of the rehearsal has."""' > "${module}"
+sed -i 's|^from \. import commands as commands_package$|&\nfrom . import rehearsal_release_4 as rehearsal_release_4|' ops/cave_ops/cli.py
+[ "$(git diff --numstat -- ops/cave_ops/cli.py | awk '{ print $1 "+" $2 }')" = 1+0 ]
+git add rehearsal-release-4.txt "${module}"
 comment_home_assistant "Rehearsal release 4: a line of its own."
 commit r4 "Rehearsal release 4: release 2, a file of its own and a comment for Home Assistant"
 
-git rm --quiet rehearsal-release-4.txt
-git checkout --quiet refs/rehearsal/r2 -- homeassistant/configuration.yaml
+git rm --quiet rehearsal-release-4.txt "${module}"
+git checkout --quiet refs/rehearsal/r2 -- homeassistant/configuration.yaml ops/cave_ops/cli.py
 echo "A file that only release 5 of the rehearsal has." > rehearsal-release-5.txt
 git add rehearsal-release-5.txt
 commit r5 "Rehearsal release 5: release 2 and a file of its own, for the Install button"
 # Nothing that a service runs differs from release 2's.
 git diff --quiet refs/rehearsal/r2 refs/rehearsal/r5 -- \
-  compose.yaml homeassistant custom_components tools mosquitto wmbusmeters
+  compose.yaml homeassistant custom_components tools mosquitto wmbusmeters ops cave
 
 break_the_broker "${older[0]}" "${older[1]}"
 commit r6 "Rehearsal release 6: release 5 with release 3's broker, which cannot log in"

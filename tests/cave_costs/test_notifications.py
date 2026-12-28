@@ -455,6 +455,14 @@ async def test_characters_that_do_not_show_vanish_from_a_repeated_answer(
     assert await _repeated(hass, freezer, typed) == "about 1400 e\u0301\u0301"
 
 
+async def test_a_repeated_answer_is_plain_text_on_the_phone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Without what a phone could read as HTML; every other sign stays."""
+    typed = "*a* <b>14</b> &lt;5 (7 & 8)"
+    assert await _repeated(hass, freezer, typed) == "*a* b14/b lt;5 (7 & 8)"
+
+
 async def test_a_long_answer_is_cut_after_it_is_cleaned_and_ends_in_a_sign(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

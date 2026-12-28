@@ -98,7 +98,7 @@ def test_each_remark_of_an_update(key):
     "part",
     [
         "; something no table knows",
-        Text(lambda language: "made by hand"),
+        Text(lambda *_: "made by hand"),
         word("phase", "switching"),
         when("2030-01-07T02:30:00+00:00"),
         join([made("backup.written"), "and a remark"]),

@@ -59,6 +59,7 @@ check "every alert of this machine so far, in order" \
     "cave-server: healthy again (token: true)" \
     "cave-server: restored stack not healthy (token: true)" \
     "cave-server: healthy again (token: true)" \
+    "cave-server: update rolled back (token: true)" \
     "cave-server: update rolled back (token: true)")" \
   alert_titles_after 0
 remember alerts-after-down-up "$(alert_count)"

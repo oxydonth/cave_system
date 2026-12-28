@@ -10,6 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).parents[1]
 # The packages with a copy.
 HAVE_IT = {
+    "custom_components/cave_batteries",
     "custom_components/cave_costs",
     "custom_components/cave_dwd",
     "custom_components/cave_heating",

@@ -160,11 +160,12 @@ class UpdateRuntime:
     @callback
     def _update_repair(self) -> None:
         """The repair issue while the button is not set up (concept 4.6); unchanged while the
-        release file cannot be read, because then nothing is known."""
+        release file cannot be read, because then nothing is known. Repairs are read as
+        Markdown, so the server's names are escaped."""
         wanted = model.needs_repair(self.files)
         if wanted is None:
             return
-        reason = model.not_set_up_reason(self.files) if wanted else None
+        reason = model.not_set_up_reason(self.files, model.plain) if wanted else None
         if reason == self._repair:
             return
         self._repair = reason

@@ -129,6 +129,7 @@ def test_the_list_comes_back_as_it_was_written() -> None:
         {"version": 1, "waiting": 3},
         {"version": 1, "waiting": [{**later.to_data([waiting(1)])["waiting"][0], "came": "x"}]},
         {"version": 1, "waiting": [{**later.to_data([waiting(1)])["waiting"][0], "number": "1"}]},
+        {"version": 1, "waiting": [{**later.to_data([waiting(1)])["waiting"][0], "in_ui": 1}]},
     ],
 )
 def test_a_list_of_another_shape_is_refused(data: object) -> None:

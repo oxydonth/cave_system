@@ -49,6 +49,10 @@ class Waiting:
     tag: str
     notification_id: str
     came: datetime
+    in_ui: str = ""
+    """What its persistent notification said, which is read as Markdown: the sender's
+    ``ui_message`` where it gave one. Empty without a notification, and in a list that an earlier
+    release wrote."""
 
     def push(self) -> dict[str, Any]:
         """What the notify action gets when this message goes on its own."""
@@ -156,6 +160,7 @@ def to_data(entries: Sequence[Waiting]) -> dict[str, Any]:
                 "tag": entry.tag,
                 "notification_id": entry.notification_id,
                 "came": entry.came.isoformat(),
+                "in_ui": entry.in_ui,
             }
             for entry in entries
         ],
@@ -189,6 +194,7 @@ def from_data(data: object) -> list[Waiting]:
                     tag=_text(item, "tag"),
                     notification_id=_text(item, "notification_id"),
                     came=came,
+                    in_ui=_text(item, "in_ui") if "in_ui" in item else "",
                 )
             )
     except (KeyError, TypeError, AttributeError) as err:
