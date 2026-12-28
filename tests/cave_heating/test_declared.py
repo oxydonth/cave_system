@@ -42,7 +42,11 @@ from custom_components.cave_heating.features import (
 )
 from custom_components.cave_heating.insights import InsightsConfig
 from custom_components.cave_heating.number import DECLARED_NUMBERS
-from custom_components.cave_heating.runtime import HOME_ENTITIES, HeatingRuntime
+from custom_components.cave_heating.runtime import (
+    HOME_ENTITIES,
+    PHONE_ACTION_EVENT,
+    HeatingRuntime,
+)
 from custom_components.cave_heating.schema import HeatingConfig
 from custom_components.cave_heating.sensor import DECLARED_SENSORS, _DeclaredSensor
 from custom_components.cave_heating.summer import Notification
@@ -282,6 +286,36 @@ async def test_when_it_cannot_be_said_what_the_file_asks_for_nothing_comes_or_go
     await home.reload(every_feature())
     assert home.state(SWITCH).state == "off"
     assert home.runtime().diagnostics()["failing"] == {}
+
+
+async def test_the_homes_entities_stay_while_no_feature_can_be_set_up(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real ones: the file is asked for them and not the feature, so a mistake in one costs
+    nobody the name or the page of an entity, on a reload or at a start."""
+
+    def of_the_home() -> set[str]:
+        entries = er.async_get(hass).entities.values()
+        return {e.unique_id for e in entries if e.unique_id.startswith("home_")}
+
+    def broken(*args: object) -> None:
+        raise LookupError("a feature nothing foresaw")
+
+    applied = every_feature() | {"days_off": {}, "presence": ["person.a"], "summer": {}}
+    home.set("person.a", "home")
+    await thermostats(home)
+    entry = await home.start(applied)
+    before = of_the_home()
+    declared = {f"home_{e.key}" for f in home.runtime()._features for e in f.entities}
+    assert len(before & declared) > 15
+    for feature in home.runtime()._features:
+        monkeypatch.setattr(type(feature), "configure", broken)
+    await home.reload(applied)
+    assert of_the_home() == before
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert home.runtime().window_reminder is None
+    await home.reload(applied)
+    assert of_the_home() == before
 
 
 class SameKey(Probe):
@@ -962,6 +996,11 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
         first = way in ("send", "send without a markdown text", "send while it is true")
         assert lines == shown | ({unsaved} if first else set()), way
         assert tasks == {"cave_heating notify"} | ({"cave_heating message"} if first else set())
+    monkeypatch.setattr(runtime.window_reminder, "press", lambda _action, _now: True)
+    lines, tasks = await said(
+        lambda r: r.hass.bus.async_fire(PHONE_ACTION_EVENT, {"action": f"CAVE_HEATING_{SECRET}"})
+    )
+    assert (lines, tasks) == ({"A button of a notification was pressed on the phone"}, set())
     runtime._tagged.discard(SECRET)
     for way, take in BACK.items():
         lines, tasks = await said(take)
