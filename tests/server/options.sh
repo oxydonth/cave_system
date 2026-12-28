@@ -3,6 +3,7 @@
 # optional file of the table in ops/cave_ops/integrations.py, from tests/server/options/, put in
 # place by the part "backup"; checked once after the three updates, after the rollback, after two of
 # the restores and one of the three undos; taken out again at the end of the part "restore".
+# The part "used-home" puts them in place and takes them out again on its own machine.
 # options.py judges what ha.py reads in one call, and cave status.
 
 OPTIONS_SCRIPT="${SERVER_TESTS}/options.py"

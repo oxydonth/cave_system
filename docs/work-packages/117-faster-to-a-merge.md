@@ -29,6 +29,8 @@
 
 1. The demo's scenarios run in four parts instead of three, since the longest part decides when `ci-ok` is there.
 2. The parts of the test suite are balanced anew from measured times.
+3. The scenario of the restart that must send no impulse waits until the garage's repeat lock has passed: in the new split it follows the arrival, whose lock would have hidden a wrong opening.
+4. A test holds the parts to an even share.
 
 **Decisions** (with what was rejected):
 

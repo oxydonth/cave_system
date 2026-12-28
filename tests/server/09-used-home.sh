@@ -52,6 +52,8 @@ step "the provisioning runs again, as the restore says" vm 'sudo /opt/cave/scrip
 step "the watch's timer runs again" vm 'sudo systemctl start cave-watch.timer'
 step "the parts after this one run on ${NEW}" remember data "${NEW}"
 step "the optional files taken out again, on the new directory (cave apply)" take_out_the_options
+check "no applied copy but the heating's is left" \
+  equals "heating.yaml" vm "sudo ls ${NEW}/homeassistant/cave/.applied | xargs"
 check "Home Assistant runs from it" \
   contains "^${NEW}/homeassistant /config\$" \
   vm "sudo docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' cave-homeassistant-1"
