@@ -26,6 +26,7 @@ from custom_components.cave_heating import runtime
 from custom_components.cave_heating.builtin_features import MouldFeature
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.days_off_feature import DaysOffFeature
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.guest_mode import GuestMode
@@ -320,6 +321,23 @@ async def test_a_part_that_cannot_be_downloaded_leaves_the_others(
     assert living.keys() == before["rooms"]["living_room"].keys()
     assert "The part preheat of the diagnostics download failed" in caplog.text
     caplog.clear()
+
+
+async def test_the_download_says_that_the_file_asks_for_days_off_that_could_not_be_set_up(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a home with the block leaves out of the pre-heat follows the file."""
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise LookupError("a feature nothing foresaw")
+
+    monkeypatch.setattr(DaysOffFeature, "configure", broken)
+    await thermostats(home)
+    entry = await home.start(every_feature() | {"days_off": {}})
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert home.runtime().days_off is None
+    assert shown["days_off"] is None
+    assert shown["preheat"]["rooms"]["living_room"]["held_for"] == REDACTED
 
 
 async def test_a_step_that_works_tells_the_feature_so_once_the_rooms_are_decided(
