@@ -486,7 +486,7 @@ def test_the_summary_names_the_command_when_the_button_is_not_set_up(state: str)
     text = model.summary(files, model.Memory(), NOW, utc)
     assert text is not None
     assert COMMAND in text
-    assert f"({state}: cave-release-check.timer)" in text
+    assert f"({state}: cave-release-check.timer)" in as_read(text)
     assert model.needs_repair(files) is True
 
 
@@ -516,6 +516,50 @@ def test_the_summary_stays_within_255_characters_and_keeps_the_command() -> None
     assert text is not None
     assert len(text) <= 255
     assert COMMAND in text
+
+
+def test_what_the_server_wrote_is_plain_text_in_the_summary() -> None:
+    said = "Not installed: *a* [x](y) <b>two</b>\n`git fetch` failed."
+    button = {"state": "missing", "concerned": ["*a*.timer"]}
+    files = model.Files(
+        release(button=button),
+        last=last(outcome="not-updated", release="*v*", message=said, ended=NOW.isoformat()),
+    )
+    text = model.summary(files, model.Memory(), NOW, utc)
+    assert text is not None
+    assert r"(missing: \*a\*\.timer)" in text
+    assert r"Install of \*v\* at" in text
+    assert r"Not installed\: \*a\* \[x\]\(y\) \<b\>t" in text
+    assert COMMAND in text, "the module's own words are as they were"
+    restarting = model.summary(model.Files(release(restarts=["*b*"])), model.Memory(), NOW, utc)
+    assert restarting is not None
+    assert r"restart only \*b\*; Home" in restarting
+
+
+@pytest.mark.parametrize("sign", ["*", "\\", "a*", "ab\\"])
+@pytest.mark.parametrize("before", range(6))
+def test_no_escape_is_cut_in_half_in_the_summary(sign: str, before: int) -> None:
+    """Every backslash still has its sign, and the text is as long as it may be, but for that
+    one."""
+    message = "x" * before + sign * 200
+    files = model.Files(release(), last=last(kind="check", outcome="failed", message=message))
+    text = model.summary(files, model.Memory(), NOW, utc)
+    assert text is not None
+    assert len(text) <= 255
+    assert re.fullmatch(r"(?s)(?:[^\\]|\\[!-/:-@\[-`{-~])*", text)
+    assert "\N{HORIZONTAL ELLIPSIS}" in text
+
+
+@pytest.mark.parametrize("ending", [":", ": ", ":\N{ZERO WIDTH SPACE}", ": \N{ZERO WIDTH SPACE} "])
+@pytest.mark.parametrize(("kind", "outcome"), [("check", "failed"), ("install", "refused")])
+def test_a_message_ends_without_its_colon_and_without_half_an_escape(
+    kind: str, outcome: str, ending: str
+) -> None:
+    asked = last(kind=kind, outcome=outcome, message="No answer" + ending)
+    text = model.summary(model.Files(release(), last=asked), model.Memory(), NOW, utc)
+    assert text is not None
+    assert f"{outcome}: No answer" in text
+    assert "\\" not in text
 
 
 def test_release_notes_are_plain_text() -> None:

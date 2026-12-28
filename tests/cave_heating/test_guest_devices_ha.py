@@ -965,10 +965,21 @@ async def test_a_phone_that_left_the_registry_is_asked_about_without_a_name(
     assert "ui_message" not in message
 
 
+async def test_a_phone_named_with_an_address_is_asked_about_without_a_name(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, "[Phone](http://example.org)")
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [ASKED]
+    (message,) = notes.of("notify", QUESTION)
+    assert "ui_message" not in message
+
+
 # Each as its owner chose it, what the phone shows, and what the UI's Markdown says.
 HOSTILE = [
     ("Phone **big** _x_", "Phone **big** _x_", r"Phone \*\*big\*\* \_x\_"),
-    ("[Phone](http://example.org)", "[Phone](http://example.org)", r"\[Phone\]\(http\:\/\/"),
+    ("[Phone](x)", "[Phone](x)", r"\[Phone\]\(x\)"),
     ("Phone <b>x</b><img src=y>", "Phone bx/bimg src=y", r"Phone bx\/bimg src\=y"),
     ("Phone {{ states('x.y') }}", "Phone {{ states('x.y') }}", r"Phone \{\{ states\(\'x\.y"),
     ("Phone\nsecond\x00 \u202eline", "Phone second line", "Phone second line"),

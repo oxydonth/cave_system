@@ -231,7 +231,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-month-card.js?v=5af67f063e60
       type: module
-    - url: /local/cave/cave-tv-card.js?v=a73fafc7497c
+    - url: /local/cave/cave-tv-card.js?v=3d53e2887927
       type: module
     - url: /local/cave/cave-parcels-card.js?v=f8b50f951654
       type: module

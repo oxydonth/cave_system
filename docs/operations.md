@@ -1555,7 +1555,8 @@ whole`, the reason follows; the mark stays, and the next command tries again. By
 names the release from before (its first word) and the other one (its second). Git's index goes first, since
 a cut can leave it such that `git checkout` refuses or passes over `cave`. `git read-tree` writes it anew for
 the other release, so that the checkout removes the files that only that one has. Remove the mark afterwards,
-whichever release you check out:
+whichever release you check out. A file of yours at a path that only the other release has is removed too: copy
+it away first.
 
 ```bash
 sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock /opt/cave/.git/HEAD.lock

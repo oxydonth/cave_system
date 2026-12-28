@@ -1122,10 +1122,42 @@ automation:
                   - variables:
                       first: >-
                         {{ sent.get(repeat.item) if sent is mapping else none }}
+                      after: >-
+                        {{ {repeat.item: first[1] if first else restored[repeat.item]} }}
+                      # How the sentences of `after` are shown, by key: `phone` as plain text,
+                      # `ui` escaped, because the UI reads Markdown. A device's name is whatever
+                      # somebody called it. The rules are those of shown.py (concept section 6),
+                      # which a template cannot call; tests/tools/templates/test_shown_rules.py
+                      # compares them. A template cannot tell a name from the words around it, so
+                      # the whole sentence is escaped, which reads the same.
+                      said: &said >-
+                        {%- macro cleaned(text) -%}
+                        {%- for c in text.split() | join(' ') if c.isprintable() -%}
+                        {{ c }}
+                        {%- endfor -%}
+                        {%- endmacro -%}
+                        {#- At most two combining marks in a row, here of the general blocks. -#}
+                        {%- set mark = '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff'
+                              ~ '\u20d0-\u20ff\ufe20-\ufe2f]' -%}
+                        {%- macro few_marks(text) -%}
+                        {{ (text | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\1')).split()
+                           | join(' ') }}
+                        {%- endmacro -%}
+                        {%- set ns = namespace(found={}) -%}
+                        {%- for key, text in after.items() -%}
+                        {%- set plain = few_marks(cleaned(text | string)) -%}
+                        {%- set phone = few_marks(plain | replace('<', '') | replace('>', ''))
+                              | regex_replace('(?<!&)&+(?=#|[^\\W\\d_])', '') -%}
+                        {%- set ui = plain
+                              | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') -%}
+                        {%- set ns.found = dict(ns.found, **{key: {'phone': phone, 'ui': ui}}) -%}
+                        {%- endfor -%}
+                        {{ ns.found }}
                   - action: script.cave_notify
                     data:
                       title: "{{ first[0] if first else texts[kind ~ '_title'][language] }}"
-                      message: "{{ first[1] if first else restored[repeat.item] }}"
+                      message: "{{ said[repeat.item].phone }}"
+                      ui_message: "{{ said[repeat.item].ui }}"
                       notification_id: "cave_{{ kind }}_{{ repeat.item }}"
                       copy: false
 
@@ -1259,6 +1291,7 @@ automation:
                    if trigger.to_state is not none
                       and trigger.to_state.attributes.entries is mapping
                    else {} }}
+              said: *said
               appeared: "{{ after.keys() | reject('in', before.keys() | list) | list }}"
               disappeared: "{{ before.keys() | reject('in', after.keys() | list) | list }}"
               limit: >-
@@ -1267,7 +1300,7 @@ automation:
               grouped: "{{ not startup and appeared | count > limit }}"
               summary: >-
                 {% set ns = namespace(sentences=[]) %}
-                {% for key in appeared %}{% set ns.sentences = ns.sentences + [after[key]] %}{% endfor %}
+                {% for key in appeared %}{% set ns.sentences = ns.sentences + [said[key].phone] %}{% endfor %}
                 {{ texts.summary[language] | format(
                      count=appeared | count, sentences=ns.sentences | join('; ') | truncate(500)) }}
           # One persistent notification per entry; the phone gets them one by one, or, when
@@ -1278,7 +1311,8 @@ automation:
                 - action: script.cave_notify
                   data:
                     title: "{{ texts[trigger.id ~ '_title'][language] }}"
-                    message: "{{ after[repeat.item] }}"
+                    message: "{{ said[repeat.item].phone }}"
+                    ui_message: "{{ said[repeat.item].ui }}"
                     notification_id: "cave_{{ trigger.id }}_{{ repeat.item }}"
                     copy: "{{ not (grouped or startup) }}"
                     actions: "{{ buttons.get(trigger.id, []) }}"
