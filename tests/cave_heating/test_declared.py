@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
-from typing import Any, Final
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final, cast
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -22,6 +22,11 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
+from custom_components.cave_heating.builtin_features import (
+    LeavingFeature,
+    ReminderFeature,
+    SummerHintsFeature,
+)
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.failing import FAILING_TOLD
@@ -203,6 +208,27 @@ async def test_only_the_attributes_declared_so_are_not_recorded(
         left_out[entity] = "loud" in info["unrecorded_attributes"]
         assert "key" not in info["unrecorded_attributes"]
     assert left_out == {SWITCH: True, OTHER: False}
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "shown"),
+    [
+        (SummerHintsFeature, "summer_hints", {"last": None}),
+        (LeavingFeature, "leaving_note", {"last": None}),
+        (ReminderFeature, "window_reminder", {"rooms": []}),
+    ],
+)
+def test_a_switch_whose_feature_does_not_exist_is_off_and_shows_as_much(
+    kind: type[Feature[Any]], key: str, shown: dict[str, Any]
+) -> None:
+    """The templates and pages that read the attributes find the same form."""
+    feature = kind(cast(Any, None))
+    now = datetime(2030, 1, 8, tzinfo=UTC)
+    assert [entity.key for entity in feature.entities] == [key]
+    assert feature.is_on(key, now) is False
+    assert feature.attributes(key, now) == shown
+    feature.turn(key, True, now)
+    assert feature.is_on(key, now) is False
 
 
 # --- which entities there are -------------------------------------------------------------------

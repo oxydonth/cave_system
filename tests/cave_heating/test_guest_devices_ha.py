@@ -37,6 +37,7 @@ from tests.cave_heating.test_guest_mode_ha import (
     Notes,
     has_started,
     heating,
+    meanwhile,
     restart,
     started,
     switch,
@@ -310,6 +311,25 @@ def other_tracker(
     )
 
 
+async def test_only_a_clients_tracker_counts_and_not_its_other_entities(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """A phone the router listed before: its integration gives it a switch now."""
+    router = Router(hass)
+    tracker = await router.lists(ADDRESS)
+    await started(home, ask())
+    listed = er.async_get(hass).async_get(tracker)
+    assert listed is not None
+    er.async_get(hass).async_get_or_create(
+        "switch", "fritz", "access", config_entry=router.entry, device_id=listed.device_id
+    )
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == []
+    await router.lists(address(2))
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [ASKED], "a new one is asked about"
+
+
 async def test_an_apps_own_tracker_and_a_client_with_identifiers_do_not_count(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
@@ -483,6 +503,21 @@ async def test_nothing_is_asked_while_guest_mode_is_on_and_on_removes_the_questi
     await switch(home, "off")
     await home.advance(freezer, HOUR)
     assert asked(notes) == [ASKED]
+
+
+async def test_guest_mode_on_between_storing_and_sending_asks_nothing(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    router = await ready(hass, home)
+    done = meanwhile(home, monkeypatch, "guest_devices", "until", "on")
+    await router.lists(ADDRESS)
+    await home.advance(freezer, GATHERED)
+    assert done, "it came between"
+    assert asked(notes) == []
 
 
 async def test_guest_mode_switched_on_before_it_is_asked_answers_it(
