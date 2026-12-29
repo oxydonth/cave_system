@@ -223,13 +223,13 @@ class CavePlanCard extends HTMLElement {
   _machineTap(e) {  // done or interrupted: a small window with "Emptied"; otherwise the details
     const m = this._c.floors.flatMap(f => f.machines || []).find(x => x.entity === e);
     if (!m?.emptied || !this._ended(m)) return this._more(e);
-    this._asked = m; this._askedAt = Date.now(); const box = this.$(".ask"); box.setAttribute("aria-label", m.name);
+    this._asked = m; this._askedAt = performance.now(); const box = this.$(".ask"); box.setAttribute("aria-label", m.name);
     this._says(m);
     this._put("ask1", this.$("[data-empty]"), esc(this._t("emptied"))); this._put("ask2", this.$("[data-details]"), esc(this._t("details"))); this._put("ask3", this.$("[data-shut]"), esc(this._t("close")));
     box.showModal();
   }
   _says(m) { this._put("ask", this.$(".ask p"), `<b>${esc(m.name)}</b> ${esc(this._t(this._st(m.entity).state))}`); }
-  _early() { return Date.now() - this._askedAt < 400; }   // the second tap of a double tap on the machine
+  _early() { return performance.now() - this._askedAt < 400; }   // the second tap of a double tap on the machine
   _shut() { this._asked = null; this.$?.(".ask").close(); }
   _answer(d) {      // the window's three buttons
     const m = this._asked; if (!m || this._early()) return;

@@ -701,9 +701,7 @@ def test_a_double_tap_leaves_the_window_there(browser: Browser, name: str, at: l
     config["floors"][0]["machines"][0]["at"] = at
     card = cards.open_card(browser, name, config, before="S('sensor.cave_laundry_dryer', 'done')")
     x, y = card.js("q => centre(q)", MACHINE)[:2]
-    card.page.mouse.click(x, y)
-    card.wait(60)
-    card.page.mouse.click(x, y)
+    card.page.mouse.dblclick(x, y)
     assert window_shown(card)
     assert card.calls() == []
 

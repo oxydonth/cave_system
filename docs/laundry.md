@@ -135,9 +135,9 @@ machine for all. The list replaces the helper's phone, so name that one too if i
 told. Apply it with `./cave apply`.
 
 With `recipients`, the message also goes from every listed phone once the machine is no longer
-done: "Emptied" pressed on any phone, on the card or on the floor plan, the machine being switched off (with
-[`off_power`](#a-machine-that-is-switched-off)), the machine starting its next run, or the 12
-hours running out. A reminder, or the next message of the same machine, replaces the one on the
+done: "Emptied" pressed on any phone, on the card or on the floor plan, the machine being switched
+off (with [`off_power`](#a-machine-that-is-switched-off)), the machine starting its next run, or
+the 12 hours running out. A reminder, or the next message of the same machine, replaces the one on the
 phone instead of adding to it. This works with the Home Assistant app
 (`notify.mobile_app_...`) only; another notify action is sent nothing. A phone that cannot be
 reached does not hold back the others. The app's own documentation says removing may need the app
