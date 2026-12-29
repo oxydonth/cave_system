@@ -169,6 +169,7 @@ views:
         - 440
       machines:
       - entity: sensor.cave_laundry_dryer
+        emptied: button.cave_laundry_dryer_emptied
         name: Dryer
         icon: mdi:tumble-dryer
         at:

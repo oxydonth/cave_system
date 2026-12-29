@@ -2621,6 +2621,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   With a `plan.yaml` of version 2 it has a second view, `/cave-neon/plan` (work package 86): the floor plan in the same style, the plan card `custom:cave-neon-plan-card`, a subclass of the plan card with the configuration of the Plan tab (and `tabs`), and both views carry tabs between them, the present one marked; the key `tabs` is written into `neon.yaml` only, and only then.
   A tab is a button that the card it stands on navigates with, so the neon cards do not act.
   **The floor plan and the neon look always show the same things:** the neon plan card gets the configuration of the Plan tab and the neon card that of the wall card, apart from their type and `tabs`, and every state one draws the other draws, with the same words.
+  On both plans a tap on a machine that is `done` or `stopped` opens a small window with its state, "Emptied" (L4), "Details" and "Close"; in every other state it opens the details.
   On both plans, what is not reachable (a lamp, the guest mode's button, the TV, a camera) is dashed and struck through and says so in its accessible name; an unreachable machine is dashed.
   The neon card arranges the rooms its own way, the chosen one as a record whose labelled fields include a status word that the wall card's dial does not say.
   A change to one is made in both.
@@ -2964,7 +2965,7 @@ flowchart LR
   | File | Services |
   |---|---|
   | `cave-wall-card.js` | `climate.set_temperature`, `climate.set_preset_mode` (the rooms' `climate.cave_*`), `button.press` (their resume buttons), `homeassistant.toggle` (the lamps), `select.select_option` (`select.cave_home_mode`), `input_button.press` (only `input_button.cave_everything_off` and `input_button.cave_good_night`, work package 76) |
-  | `cave-plan-card.js` | `homeassistant.toggle`, `input_button.press` (only `input_button.cave_tv_on` and `input_button.cave_tv_off`) |
+  | `cave-plan-card.js` | `homeassistant.toggle`, `input_button.press` (only `input_button.cave_tv_on` and `input_button.cave_tv_off`), `button.press` (only `button.cave_laundry_<id>_emptied` of the machines on the plan, L4) |
   | `cave-month-card.js` | `cave_heating.month`, `cave_costs.month`, `cave_laundry.month` |
   | `cave-parcels-card.js` | `cave_parcels.details` (work package 92), `cave_parcels.done` (work package 105) |
   | `cave-tv-card.js` | `media_player.volume_down`, `media_player.media_play`, `media_player.media_pause`, `media_player.volume_up` (only the TV's `tv`), `input_button.press` (only `input_button.cave_tv_off` and `input_button.cave_tv_on`) |
@@ -2973,7 +2974,7 @@ flowchart LR
   They make one websocket call (`history/history_during_period`), and navigate only under `/cave-heating` and to `/cave-neon/neon` and `/cave-neon/plan` (work package 86; written out, both pages of the system that every user may open); they use no `fetch`, WebSocket, `eval`, storage or resource of another host, and escape every name and state.
   The month card (work package 84) calls only the three actions `cave_heating.month`, `cave_costs.month` and `cave_laundry.month`, which change nothing, through one function that refuses any other domain, and navigates only under `/cave-heating`.
   The neon card is a subclass of the wall card that neither overrides, assigns nor calls what calls a service, holds the list of what may be switched or handles a tap, and that listens for, presses, navigates and schedules nothing; it alone uses `document`, in one fixed form that registers its font from the release (same host).
-  The neon plan card (work package 86) is a subclass of the plan card held to the same, with the listeners, the long press and the whole-screen rule the plan card's.
+  The neon plan card (work package 86) is a subclass of the plan card held to the same, with the listeners, the long press, the window of a machine that is done and the whole-screen rule the plan card's.
   The TV's part of the wall card (work package 82, section 23) is a file of its own, `cave-tv-card.js`, with a small limit of its own: the wall card puts its element among its buttons and hands it `hass` and its configuration, and no other element gets them.
   It has no websocket call and does not navigate.
   A missing or failing file leaves the wall card drawn without the TV.

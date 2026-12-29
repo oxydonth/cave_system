@@ -306,6 +306,7 @@ def test_every_entity_is_derived_from_the_ids_the_file_names() -> None:
     assert set(store) == {"name", "shape"}
     assert [lamp["entity"] for lamp in ground["lamps"]] == ["switch.desk_lamp", "light.pantry_lamp"]
     assert ground["machines"][0]["entity"] == "sensor.cave_laundry_dryer"
+    assert ground["machines"][0]["emptied"] == "button.cave_laundry_dryer_emptied"
     assert card["outdoor_temperature"] == "sensor.cave_outdoor_temperature"
     assert card["outdoor_humidity"] == "sensor.garden_humidity"
     assert card["weather"] == "weather.cave_outdoor"

@@ -582,7 +582,10 @@ the geometry you write into the file, with no picture. A home without the file h
   watched room the sensor's details.
 - A lamp is a round button: a tap switches it, holding it opens its details.
 - A machine of `laundry.yaml` is a symbol with its state, as on the wall; a tap opens its details.
-  While it cannot be reached it has a dashed edge.
+  While it is done or interrupted, the tap opens a small window instead, with **Emptied** (the
+  machine is idle again and its notification goes, as with the button on "More"), **Details** and
+  **Close**. Nothing on the plan switches a machine or its plug. While it cannot be reached it has
+  a dashed edge.
 - **Not reachable**, on this plan and in the neon look alike: a lamp, the guest mode's button, the
   TV and a camera have a dashed edge and are struck through, and their accessible name says it.
 - The TV of [`tv.yaml`](tv.md) is a round button with a TV icon, lit and with a different icon while
@@ -811,8 +814,8 @@ do is fixed and checked:
   `climate.cave_*`, `button.press` on their resume buttons, `input_button.press` on the helpers of
   "Everything off" and "Good night", `homeassistant.toggle` on the lamps and
   `select.select_option` on `select.cave_home_mode`; on the plan `homeassistant.toggle` on the
-  lamps and the guest-mode helper. Each only on an entity of the card's own generated
-  configuration;
+  lamps and the guest-mode helper, `input_button.press` on the TV's two buttons and `button.press`
+  on the machines' "Emptied". Each only on an entity of the card's own generated configuration;
 - on the TV only `cave-tv-card.js`: `media_player.volume_down`, `media_play`, `media_pause` and
   `volume_up` on the TV's entity and `input_button.press` on "Switch off". The wall card hands it
   Home Assistant's object and its own configuration; without that file, or if it fails, the wall
@@ -826,7 +829,8 @@ do is fixed and checked:
 - the neon cards only draw: they may not override, assign or call what calls a service, holds the
   list of what may be switched or handles a tap; nor listen for an event, press an element, write
   markup other than through their base card's one way, navigate, set a timer or name another
-  element. The plan card keeps its listeners and its whole-screen rule. The neon card loads the
+  element. The plan card keeps its listeners, its whole-screen rule and the
+  window of a machine that is done. The neon card loads the
   font from `/local/cave/fonts/`.
 
 `tests/tools/test_cards.py` reads the files and fails on a line that uses a way to these things

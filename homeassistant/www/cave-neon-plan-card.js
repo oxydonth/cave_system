@@ -69,6 +69,9 @@ button.r:focus-visible{outline:2px solid var(--cream);outline-offset:-4px;border
 .dev.done i{background:var(--tl);border-color:var(--tl);box-shadow:none}.dev.done ha-icon{color:var(--dark)}
 .dev.stopped i{border:3px dashed var(--red)}.dev.stopped ha-icon{color:var(--red)}
 .dev:not(.running,.done,.stopped,.idle) i{border:2px dashed var(--ink2)}.dev:not(.running,.done,.stopped,.idle) ha-icon{color:var(--ink2)}
+/* the window of a done machine: a frame in the glass's colours */
+.ask>div{border-radius:0;background:#041513;border:1px solid var(--tl);box-shadow:0 0 1.6em rgba(255,72,56,.45)}.ask p b{text-transform:uppercase;letter-spacing:.06em;color:var(--tl)}
+.ask button{border-radius:0;border:1px solid var(--tl2);background:var(--tl3);font-weight:600}.ask .yes{background:var(--tl);border-color:var(--tl);color:var(--dark);font-weight:700}
 @container (max-width:420px){.r .n{letter-spacing:0;font-size:.95em}.r{padding-left:.25em;padding-right:.25em}.dev{gap:2px}.dev b{text-transform:none;letter-spacing:0}.dev i{width:36px;height:36px}.dev ha-icon{--mdc-icon-size:20px}.dev span{background:rgba(3,20,20,.9);padding:0 .25em}.sw.on{box-shadow:0 0 0 2px var(--dark),0 0 0 3px var(--cream)}}
 /* only the floors' names are wiped in: nothing that can be tapped is ever clipped */
 @media (prefers-reduced-motion:no-preference){.fl h2{animation:load .24s steps(4)}@keyframes load{0%{clip-path:inset(0 0 100% 0)}100%{clip-path:inset(0)}}}

@@ -36,7 +36,8 @@ floors:
       - id: reading_lamp
         at: [210, 260]
 
-    # A machine of laundry.yaml: it shows its state and a tap its details. Nothing switches it.
+    # A machine of laundry.yaml: it shows its state and a tap its details, or, once it is done,
+    # a window with "Emptied". Nothing switches it.
     machines:
       - id: dryer
         at: [120, 450]

@@ -6122,6 +6122,7 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded) -> Card:
             entry["machines"] = [
                 {
                     "entity": laundry_entities(item.id)["state"],
+                    "emptied": laundry_entities(item.id)["emptied"],
                     "name": washed[item.id].name,
                     "icon": MACHINE_ICONS.get(washed[item.id].kind, "mdi:washing-machine"),
                     "at": _numbers(item.at),
