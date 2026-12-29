@@ -6,7 +6,7 @@
 
 **Reads:** 2, 4.5, 10, 15.1, 15.3, 15.6, 15.9, 15.11, 19.2, 19.3
 
-**Implementer:** Sonnet 5.5, high. **Reviewer:** Opus 5.5, high. **Why this level:** Home Assistant's own IMAP integration and a pattern, wired to the costs.
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, high, with a read of what a forged message can do. **Why this level:** Home Assistant's own IMAP integration and a pattern, wired to the costs: little code, as in work package 72, but a message anybody can send gives a figure that money is compared with
 
 **Waits for:** the first monthly information (concept section 15.1) to arrive as an e-mail with the figure in its text, and the owner's answer to question 5 of concept section 15.11.
 

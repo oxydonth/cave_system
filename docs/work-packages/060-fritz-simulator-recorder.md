@@ -6,7 +6,7 @@
 
 **Reads:** 5.5, 5.10, 8, 12
 
-**Implementer:** Sonnet 5.5, medium. **Reviewer:** Opus 5.5, medium.
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium.
 
 **Waits for:** the owner's decision on finding F9.2 of the review (taken: the recorder is built), and, for the second part, the owner's recordings from a home with FRITZ! thermostats.
 
