@@ -582,7 +582,9 @@ the geometry you write into the file, with no picture. A home without the file h
   watched room the sensor's details.
 - A lamp is a round button: a tap switches it, holding it opens its details.
 - A machine of `laundry.yaml` is a symbol with its state, as on the wall; a tap opens its details.
-  While it cannot be reached it has a dashed edge.
+  While it is done or interrupted, the tap opens a small window instead, with **Emptied** (the
+  machine is idle again and its notification goes, as with the button on "More"), **Details** and
+  **Close**. Nothing on the plan switches a machine or its plug. While it cannot be reached it has a dashed edge.
 - **Not reachable**, on this plan and in the neon look alike: a lamp, the guest mode's button, the
   TV and a camera have a dashed edge and are struck through, and their accessible name says it.
 - The TV of [`tv.yaml`](tv.md) is a round button with a TV icon, lit and with a different icon while

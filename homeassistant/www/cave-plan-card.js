@@ -1,26 +1,26 @@
 /* cave-plan-card: the home's floor plan as one Home Assistant card (concept sections 6 and 10),
    drawn from the card's configuration, which tools/render_dashboard.py makes from cave/plan.yaml
    and the other applied files. No dependencies and no connection of its own. It switches only the
-   lamps and the guest-mode switches of its configuration, and the TV through its two buttons
-   (_may); everything else only shows. A camera's button opens Home Assistant's live view, asks for
+   lamps and the guest-mode switches of its configuration, and the TV through its two buttons, and
+   presses "Emptied" of a machine that is done or interrupted (_may); everything else only shows. A camera's button opens Home Assistant's live view, asks for
    no picture before, and says what the configuration's `states` say: the rule is the generator's. */
 const TEXT = {
   en: {target: "Target", off: "Off", on: "on", offWord: "off", running: "running", done: "done", stopped: "interrupted", idle: "off",
     unreachable: "Not reachable", noTv: "The TV cannot be reached. Switch it on with its remote.", tvStarting: "The TV is being switched on. If it stays off, tap again in half a minute.", home: "home", out: "out", unknown: "unknown", outside: "Outside", guest: "Guest mode", minutes: "min", hours: "h",
     "clear-night": "Clear", cloudy: "Cloudy", fog: "Fog", hail: "Hail", lightning: "Thunderstorm", "lightning-rainy": "Thunderstorm",
     partlycloudy: "Partly cloudy", pouring: "Heavy rain", rainy: "Rain", snowy: "Snow", "snowy-rainy": "Sleet", sunny: "Sunny",
-    windy: "Windy", "windy-variant": "Windy", exceptional: "Severe weather", failed: "That did not work"},
+    windy: "Windy", "windy-variant": "Windy", exceptional: "Severe weather", failed: "That did not work", emptied: "Emptied", details: "Details", close: "Close"},
   de: {target: "Ziel", off: "Aus", on: "an", offWord: "aus", running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
     unreachable: "nicht erreichbar", noTv: "Der Fernseher ist nicht erreichbar. Schalte ihn mit seiner Fernbedienung ein.", tvStarting: "Der Fernseher wird eingeschaltet. Bleibt er aus, tippe in einer halben Minute noch einmal.", home: "zu Hause", out: "unterwegs", unknown: "unbekannt", outside: "Außen", guest: "Gastmodus", minutes: "Min.", hours: "Std.",
     "clear-night": "Klar", cloudy: "Bewölkt", fog: "Nebel", hail: "Hagel", lightning: "Gewitter", "lightning-rainy": "Gewitter",
     partlycloudy: "Leicht bewölkt", pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
-    windy: "Windig", "windy-variant": "Windig", exceptional: "Unwetter", failed: "Hat nicht geklappt"},
+    windy: "Windig", "windy-variant": "Windig", exceptional: "Unwetter", failed: "Hat nicht geklappt", emptied: "Ausgeräumt", details: "Details", close: "Schließen"},
 };
 const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", fog: "mdi:weather-fog", hail: "mdi:weather-hail",
   lightning: "mdi:weather-lightning", "lightning-rainy": "mdi:weather-lightning-rainy", partlycloudy: "mdi:weather-partly-cloudy",
   pouring: "mdi:weather-pouring", rainy: "mdi:weather-rainy", snowy: "mdi:weather-snowy", "snowy-rainy": "mdi:weather-snowy-rainy",
   sunny: "mdi:weather-sunny", windy: "mdi:weather-windy", "windy-variant": "mdi:weather-windy-variant", exceptional: "mdi:alert"};
-const MACHINE = ["running", "done", "stopped", "idle"];
+const MACHINE = ["running", "done", "stopped", "idle"], ENDED = ["done", "stopped"];
 const COLD = 12, WARM = 24, HOLD_MS = 500;
 const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^(\/cave-heating(\/[a-z0-9_-]+)*|\/cave-neon\/(neon|plan))$/;
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
@@ -75,6 +75,9 @@ button.r{pointer-events:auto}
 .dev i{width:max(48px,7cqw);height:max(48px,7cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.22)}.dev ha-icon{--mdc-icon-size:max(28px,4cqw)}
 .dev b{display:block;font-weight:600;color:var(--ink)}.dev.running i{border-color:#ffb45c;box-shadow:0 0 18px rgba(255,180,92,.6)}.dev.running ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 .dev:not(.running,.done,.stopped,.idle) i{border:2px dashed var(--ink2)}.dev.done i{background:#5fe3a1;border-color:#b6f5d3}.dev.done ha-icon{color:#06281a}.dev.stopped i{border-color:#ff7b86}.dev.stopped ha-icon{color:#ff9ea6}@media (prefers-reduced-motion:reduce){.dev.running ha-icon{animation:none}}
+.ask{padding:0;border:0;background:none;color:var(--ink);max-width:min(92vw,24em)}.ask::backdrop{background:rgba(8,6,18,.72)}   /* a done machine's window */
+.ask>div{background:#262041;border:1px solid var(--line);border-radius:22px;padding:20px;font-size:16px;line-height:1.4}.ask p{margin:0 0 16px;overflow-wrap:anywhere}.ask p b{display:block;font-size:1.15em}
+.ask nav{display:flex;flex-wrap:wrap;gap:10px}.ask button{min-height:48px;padding:0 18px;border-radius:24px;background:rgba(255,255,255,.1)}.ask .yes{flex:1 1 100%;background:#5fe3a1;color:#06281a;font-weight:600}
 @container (min-width:900px){.grid.two{grid-template-columns:minmax(0,58%) minmax(0,1fr)}}
 .p.full{position:fixed;inset:0 0 0 var(--left,0);height:100vh;height:100dvh;border-radius:0;z-index:5;overflow-y:auto}
 @media (max-aspect-ratio:1/1),(max-height:500px){.p.full{position:relative;inset:auto;height:auto;z-index:0;overflow-y:visible}}
@@ -84,7 +87,7 @@ button.r{pointer-events:auto}
 class CavePlanCard extends HTMLElement {
   setConfig(c) {
     if (!c || !Array.isArray(c.floors) || !c.floors.length) throw new Error("floors is missing");
-    const may = [], press = [];
+    const may = [], press = [], empty = [];
     const take = (entity, pattern) => { if (!ENTITY.test(entity) || !pattern.test(entity)) throw new Error(`not an entity this card may switch: ${entity}`); may.push(entity); };
     for (const f of c.floors) {
       for (const l of f.lamps || []) take(l.entity, /^(switch|light)\./);
@@ -92,9 +95,12 @@ class CavePlanCard extends HTMLElement {
       if (f.tv) { const t = f.tv;
         if (!/^media_player\.[a-z0-9_]+$/.test(t.entity) || t.on !== "input_button.cave_tv_on" || t.off !== "input_button.cave_tv_off") throw new Error(`not a TV this card may switch: ${t.entity}`);
         press.push(t.on, t.off); this._tv = t; }
+      for (const m of f.machines || []) if (m.emptied) {   // the integration's own button of this very machine
+        if (!/^sensor\.cave_laundry_[a-z0-9_]+$/.test(m.entity) || m.emptied !== `button.${m.entity.slice(7)}_emptied`) throw new Error(`not a machine's button: ${m.emptied}`);
+        empty.push(m.emptied); }
       for (const k of f.cameras || []) if (k.live && !/^camera\.[a-z0-9_]+$/.test(k.live)) throw new Error(`not a camera: ${k.live}`);
     }
-    this._may = {"homeassistant.toggle": may, "input_button.press": press}; this._c = c; this._sig = {};
+    this._may = {"homeassistant.toggle": may, "input_button.press": press, "button.press": empty}; this._c = c; this._sig = {}; this._asked = null;
     if (!this.shadowRoot) { this.attachShadow({mode: "open"}); this._listen(); }
     this._build(); if (this._h) this._draw();
   }
@@ -117,7 +123,7 @@ class CavePlanCard extends HTMLElement {
   _full() { if (!this.$) return;   // a computer keeps the header and the sidebar
     this.$(".p").classList.toggle("full", matchMedia("(pointer: coarse)").matches && !/[?&]edit=1/.test(location.search)); this._size(); }
   _size() { this.$(".p").style.setProperty("--left", `${Math.max(0, this.getBoundingClientRect().left)}px`); }   // beside a docked sidebar
-  disconnectedCallback() { if (this._loc) { window.removeEventListener("location-changed", this._loc); this._loc = null; this._ro.disconnect(); }
+  disconnectedCallback() { this._shut(); if (this._loc) { window.removeEventListener("location-changed", this._loc); this._loc = null; this._ro.disconnect(); }
     clearInterval(this._tm); clearTimeout(this._hold); this._down = 0; for (const n of ["pointerup", "pointercancel"]) window.removeEventListener(n, this._up); }
   _st(e) { return e && this._h ? this._h.states[e] : undefined; }
   _n(e) { const s = this._st(e); return s ? num(s.state) : null; }
@@ -155,7 +161,8 @@ class CavePlanCard extends HTMLElement {
         <radialGradient id="glow"><stop offset="0" stop-color="#ffd884" stop-opacity=".6"/><stop offset="1" stop-color="#ffc44d" stop-opacity="0"/></radialGradient></defs>${svg}${glows}${lines}</svg>${html}</div></section>`;
     };
     const F = this._c.floors.map(floor);
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="p">${this._c.tabs ? `<div class="nav"></div>` : ""}<div class="chips"></div><div class="grid ${F.length > 1 ? "two" : ""}">${F[0]}${F.length > 1 ? `<div class="side">${F.slice(1).join("")}</div>` : ""}</div></div>`;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="p">${this._c.tabs ? `<div class="nav"></div>` : ""}<div class="chips"></div><div class="grid ${F.length > 1 ? "two" : ""}">${F[0]}${F.length > 1 ? `<div class="side">${F.slice(1).join("")}</div>` : ""}</div>
+      <dialog class="ask"><div><p></p><nav><button class="yes" data-empty="1"></button><button data-details="1"></button><button data-shut="1"></button></nav></div></dialog></div>`;
     this.$ = q => this.shadowRoot.querySelector(q); this.$$ = q => [...this.shadowRoot.querySelectorAll(q)];
     if (this._c.tabs && this.isConnected) this._full();
   }
@@ -178,11 +185,12 @@ class CavePlanCard extends HTMLElement {
       this._put(id, this.$(`[data-room="${id}"]`), `<span class="t">${esc(this._fmt(t))}°</span><span class="s">${goal ? `<span>${esc(goal)}</span>` : ""}${r.humidity ? `<span class="h">${esc(this._fmt(this._n(r.humidity), 0))} %</span>` : ""}</span>`);
       this.$(`[data-tint="${id}"]`).setAttribute("opacity", t === null ? 0 : (.07 + .31 * Math.min(1, Math.max(0, (t - COLD) / (WARM - COLD)))).toFixed(2));
     }));
-    for (const f of c.floors) for (const m of f.machines || []) {      // shown only: nothing here switches a machine
+    for (const f of c.floors) for (const m of f.machines || []) {      // nothing here switches a machine
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), b = this.$$("[data-machine]").find(x => x.dataset.machine === m.entity);
       b.className = `dev ${v ? s.state : ""}`;
       this._put("m" + m.entity, b.querySelector("span"), `<b>${esc(m.name)}</b>${esc(v ? this._t(s.state) : this._t("unreachable"))}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}`);
     }
+    if (this._asked && !this._ended(this._asked)) this._shut();        // emptied elsewhere, or running again
     for (const b of this.$$("[data-switch]")) {
       const st = this._st(b.dataset.switch), on = st?.state === "on", na = !st || !["on", "off"].includes(st.state);
       b.classList.toggle("on", on); b.classList.toggle("na", na); b.setAttribute("aria-pressed", on);
@@ -210,7 +218,22 @@ class CavePlanCard extends HTMLElement {
   }
 
   _more(e) { this.dispatchEvent(new CustomEvent("hass-more-info", {bubbles: true, composed: true, detail: {entityId: e}})); }
-  // The one way to a service: homeassistant.toggle on this card's own lamps and guest-mode switches.
+  _ended(m) { return ENDED.includes(this._st(m.entity)?.state); }
+  _machineTap(e) {  // done or interrupted: a small window with "Emptied"; otherwise the details
+    const m = this._c.floors.flatMap(f => f.machines || []).find(x => x.entity === e);
+    if (!m?.emptied || !this._ended(m)) return this._more(e);
+    this._asked = m; this._askedAt = Date.now(); const box = this.$(".ask"); box.setAttribute("aria-label", m.name);
+    this._put("ask", box.querySelector("p"), `<b>${esc(m.name)}</b>${esc(this._t(this._st(e).state))}`);
+    this._put("ask1", this.$("[data-empty]"), esc(this._t("emptied"))); this._put("ask2", this.$("[data-details]"), esc(this._t("details"))); this._put("ask3", this.$("[data-shut]"), esc(this._t("close")));
+    box.showModal();
+  }
+  _shut() { this._asked = null; this.$?.(".ask").close(); }
+  _answer(d) {      // the window's three buttons
+    const m = this._asked; if (!m || Date.now() - this._askedAt < 400) return;   // the second tap of a double tap
+    this._shut();
+    if (d.details) this._more(m.entity); else if (d.empty && this._ended(m)) this._call("button", "press", {entity_id: m.emptied});
+  }
+  // The one way to a service: this card's own lamps, guest-mode switches and buttons (_may).
   _call(domain, service, data) {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
     return this._h.callService(domain, service, data).catch(e => { if (data.entity_id === this._tv?.on) this._onAt = 0; this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})); });
@@ -233,8 +256,9 @@ class CavePlanCard extends HTMLElement {
     for (const n of ["pointerup", "pointercancel", "pointerleave"]) root.addEventListener(n, stop);
     root.addEventListener("contextmenu", e => { if (e.target.closest("[data-switch]")) e.preventDefault(); });
     root.addEventListener("click", e => { if (this._held && e.detail) { this._held = false; return; }
-      const b = e.target.closest("[data-switch],[data-tv],[data-more],[data-go]"); if (!b) return;
-      if (b.dataset.tv) this._tvTap(this._tv); else if (b.dataset.switch) this._call("homeassistant", "toggle", {entity_id: b.dataset.switch}); else if (b.dataset.go) this._go(b.dataset.go); else this._more(b.dataset.more); });
+      if (e.target.matches(".ask")) return this._shut();   // beside the window
+      const b = e.target.closest(".ask button,[data-switch],[data-tv],[data-more],[data-go]"); if (!b) return;
+      if (b.closest(".ask")) this._answer(b.dataset); else if (b.dataset.machine) this._machineTap(b.dataset.machine); else if (b.dataset.tv) this._tvTap(this._tv); else if (b.dataset.switch) this._call("homeassistant", "toggle", {entity_id: b.dataset.switch}); else if (b.dataset.go) this._go(b.dataset.go); else this._more(b.dataset.more); });
   }
 }
 if (!customElements.get("cave-plan-card")) customElements.define("cave-plan-card", CavePlanCard);

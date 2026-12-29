@@ -2621,6 +2621,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   With a `plan.yaml` of version 2 it has a second view, `/cave-neon/plan` (work package 86): the floor plan in the same style, the plan card `custom:cave-neon-plan-card`, a subclass of the plan card with the configuration of the Plan tab (and `tabs`), and both views carry tabs between them, the present one marked; the key `tabs` is written into `neon.yaml` only, and only then.
   A tab is a button that the card it stands on navigates with, so the neon cards do not act.
   **The floor plan and the neon look always show the same things:** the neon plan card gets the configuration of the Plan tab and the neon card that of the wall card, apart from their type and `tabs`, and every state one draws the other draws, with the same words.
+  On both plans a tap on a machine that is `done` or `stopped` opens a small window with its state, "Emptied" (L4), "Details" and "Close"; in every other state it opens the details.
   On both plans, what is not reachable (a lamp, the guest mode's button, the TV, a camera) is dashed and struck through and says so in its accessible name; an unreachable machine is dashed.
   The neon card arranges the rooms its own way, the chosen one as a record whose labelled fields include a status word that the wall card's dial does not say.
   A change to one is made in both.
@@ -2964,7 +2965,7 @@ flowchart LR
   | File | Services |
   |---|---|
   | `cave-wall-card.js` | `climate.set_temperature`, `climate.set_preset_mode` (the rooms' `climate.cave_*`), `button.press` (their resume buttons), `homeassistant.toggle` (the lamps), `select.select_option` (`select.cave_home_mode`), `input_button.press` (only `input_button.cave_everything_off` and `input_button.cave_good_night`, work package 76) |
-  | `cave-plan-card.js` | `homeassistant.toggle`, `input_button.press` (only `input_button.cave_tv_on` and `input_button.cave_tv_off`) |
+  | `cave-plan-card.js` | `homeassistant.toggle`, `input_button.press` (only `input_button.cave_tv_on` and `input_button.cave_tv_off`), `button.press` (only `button.cave_laundry_<id>_emptied` of the machines on the plan, L4) |
   | `cave-month-card.js` | `cave_heating.month`, `cave_costs.month`, `cave_laundry.month` |
   | `cave-parcels-card.js` | `cave_parcels.details` (work package 92), `cave_parcels.done` (work package 105) |
   | `cave-tv-card.js` | `media_player.volume_down`, `media_player.media_play`, `media_player.media_pause`, `media_player.volume_up` (only the TV's `tv`), `input_button.press` (only `input_button.cave_tv_off` and `input_button.cave_tv_on`) |

@@ -170,8 +170,12 @@ LOOKS = {
     PLAN_LOOK: Look(
         "cave-plan-card",
         "cave-neon-plan-card",
-        # The listeners and their long press, the details dialog and the whole-screen rule.
-        ("_listen", "_more", "hass", "_hold", "_held", "_down", "_up", "_full", "_size", "_tm"),
+        # The listeners and their long press, the details dialog, the whole-screen rule and the
+        # window with "Emptied".
+        (
+            *("_listen", "_more", "hass", "_hold", "_held", "_down", "_up", "_full", "_size"),
+            *("_tm", "_machineTap", "_ended", "_asked", "_askedAt", "_shut", "_answer"),
+        ),
     ),
 }
 
@@ -270,10 +274,12 @@ PARCELS_ONLY_AS = ONLY_AS | {
 }
 #: The wall card's one form of its own: it hands ``hass`` and its configuration to the TV card.
 WALL_OWN_AS = {"_h": ONLY_AS["_h"] + r'|this\.\$\("cave-tv-card"\)\?\.show\(this\._h, this\._c\)'}
-#: The plan card's table: its lamps and switches, and the TV's two buttons, in one written form.
+#: The plan card's table: its lamps and switches, the TV's two buttons, and "Emptied" of its
+#: machines, in one written form.
 PLAN_OWN_AS = {
     "_may": ONLY_AS["_may"]
-    + r'|this\._may = \{"homeassistant\.toggle": may, "input_button\.press": press\};'
+    + r'|this\._may = \{"homeassistant\.toggle": may, "input_button\.press": press, '
+    r'"button\.press": empty\};'
 }
 
 
@@ -408,8 +414,9 @@ SERVICES: dict[str, frozenset[str]] = {
             "input_button.press",
         }
     ),
-    # The TV on the plan only through its two buttons (concept section 23, F16).
-    "cave-plan-card.js": frozenset({"homeassistant.toggle", "input_button.press"}),
+    # The TV on the plan only through its two buttons (concept section 23, F16); `button.press` is
+    # a machine's "Emptied" (section 17.3, L4), which switches nothing.
+    "cave-plan-card.js": frozenset({"homeassistant.toggle", "input_button.press", "button.press"}),
 }
 WEBSOCKET_CALLS: dict[str, tuple[str, ...]] = {
     TV: (),

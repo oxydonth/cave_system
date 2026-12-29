@@ -262,8 +262,8 @@ refuses a file that has it.
 
 ## 5. Every day
 
-- When a machine is done, the notification says so; press "Emptied" on the phone or on the card
-  once it is emptied. Without that, the machine becomes idle at its next run, after 12 hours, or,
+- When a machine is done, the notification says so; press "Emptied" on the phone, on the card
+  or, with a floor plan, in the window that a tap on the machine opens there, once it is emptied. Without that, the machine becomes idle at its next run, after 12 hours, or,
   with `off_power`, when you switch it off.
   Each removes the notification from Home Assistant, and, with `recipients`, from the listed
   phones ([Who is told](#who-is-told)). Without `recipients` the copy on the phone stays until you
