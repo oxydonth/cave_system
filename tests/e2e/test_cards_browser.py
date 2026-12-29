@@ -694,6 +694,46 @@ def test_the_second_tap_of_a_double_tap_empties_nothing(browser: Browser, name: 
     assert window_shown(card)
 
 
+@pytest.mark.parametrize("at", [[60, 60], [820, 370]], ids=["beside the window", "under it"])
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_a_double_tap_leaves_the_window_there(browser: Browser, name: str, at: list[int]) -> None:
+    config = config_of(name)
+    config["floors"][0]["machines"][0]["at"] = at
+    card = cards.open_card(browser, name, config, before="S('sensor.cave_laundry_dryer', 'done')")
+    x, y = card.js("q => centre(q)", MACHINE)[:2]
+    card.page.mouse.click(x, y)
+    card.wait(60)
+    card.page.mouse.click(x, y)
+    assert window_shown(card)
+    assert card.calls() == []
+
+
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_a_held_enter_key_opens_the_window_and_presses_nothing(browser: Browser, name: str) -> None:
+    card = made(browser, name)
+    card.js("() => { S('sensor.cave_laundry_dryer', 'done'); push(); }")
+    card.js("q => sr(q).focus()", MACHINE)
+    card.page.keyboard.down("Enter")
+    assert window_shown(card)
+    card.wait(SETTLED)
+    for _ in range(3):  # each is the key's repeat: it was not let go
+        card.page.keyboard.down("Enter")
+    card.page.keyboard.up("Enter")
+    assert card.calls() == []
+    assert window_shown(card)
+    card.page.keyboard.press("Enter")  # a press of its own is a decision
+    assert card.calls() == [("button", "press", {"entity_id": "button.cave_laundry_dryer_emptied"})]
+
+
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_the_open_window_follows_the_state(browser: Browser, name: str) -> None:
+    card = ended(browser, name)
+    card.wait(SETTLED)
+    card.js("() => { S('sensor.cave_laundry_dryer', 'stopped'); push(); }")
+    assert window_shown(card)
+    assert card.text(".ask p") == "Dryer interrupted"
+
+
 @pytest.mark.parametrize("name", ["plan", "neon-plan"])
 @pytest.mark.parametrize("state", ["idle", "running", "unavailable"])
 def test_the_window_closes_when_the_machine_is_no_longer_done(
@@ -754,7 +794,7 @@ def test_the_window_fits_every_screen_in_german(
     card.js("() => { S('sensor.cave_laundry_dryer', 'done'); push(); }")
     card.js("q => sr(q).click()", MACHINE)
     assert card.texts(".ask button") == ["Ausgeräumt", "Details", "Schließen"]
-    assert card.texts(".ask p") == ["Waschmaschinefertig"]
+    assert card.texts(".ask p") == ["Waschmaschine fertig"]
     assert window_shown(card)
     for left, top, right, bottom in card.js(BOXES, ".ask, .ask button"):
         assert left >= 0
@@ -1354,7 +1394,12 @@ def test_moving_a_rooms_values_covers_nothing_more(
     floor, there = config["floors"][0], BEDROOMS[room]
     machine = floor["machines"][0]
     floor["machines"] = [
-        {**machine, "at": at, "entity": f"{machine['entity']}{'_2' * number}"}
+        {
+            **machine,
+            "at": at,
+            "entity": f"sensor.cave_laundry_dryer{'_2' * number}",
+            "emptied": f"button.cave_laundry_dryer{'_2' * number}_emptied",
+        }
         for number, at in enumerate(there["machines"])
     ]
     if "lamp" in there:

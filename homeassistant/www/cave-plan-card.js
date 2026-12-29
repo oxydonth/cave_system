@@ -2,8 +2,9 @@
    drawn from the card's configuration, which tools/render_dashboard.py makes from cave/plan.yaml
    and the other applied files. No dependencies and no connection of its own. It switches only the
    lamps and the guest-mode switches of its configuration, and the TV through its two buttons, and
-   presses "Emptied" of a machine that is done or interrupted (_may); everything else only shows. A camera's button opens Home Assistant's live view, asks for
-   no picture before, and says what the configuration's `states` say: the rule is the generator's. */
+   presses "Emptied" of a machine that is done or interrupted (_may); everything else only shows.
+   A camera's button opens Home Assistant's live view, asks for no picture before, and says what
+   the configuration's `states` say: the rule is the generator's. */
 const TEXT = {
   en: {target: "Target", off: "Off", on: "on", offWord: "off", running: "running", done: "done", stopped: "interrupted", idle: "off",
     unreachable: "Not reachable", noTv: "The TV cannot be reached. Switch it on with its remote.", tvStarting: "The TV is being switched on. If it stays off, tap again in half a minute.", home: "home", out: "out", unknown: "unknown", outside: "Outside", guest: "Guest mode", minutes: "min", hours: "h",
@@ -162,7 +163,7 @@ class CavePlanCard extends HTMLElement {
     };
     const F = this._c.floors.map(floor);
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="p">${this._c.tabs ? `<div class="nav"></div>` : ""}<div class="chips"></div><div class="grid ${F.length > 1 ? "two" : ""}">${F[0]}${F.length > 1 ? `<div class="side">${F.slice(1).join("")}</div>` : ""}</div>
-      <dialog class="ask"><div><p></p><nav><button class="yes" data-empty="1"></button><button data-details="1"></button><button data-shut="1"></button></nav></div></dialog></div>`;
+      <dialog class="ask" aria-describedby="asked"><div><p id="asked"></p><nav><button class="yes" data-empty="1"></button><button data-details="1"></button><button data-shut="1"></button></nav></div></dialog></div>`;
     this.$ = q => this.shadowRoot.querySelector(q); this.$$ = q => [...this.shadowRoot.querySelectorAll(q)];
     if (this._c.tabs && this.isConnected) this._full();
   }
@@ -190,7 +191,7 @@ class CavePlanCard extends HTMLElement {
       b.className = `dev ${v ? s.state : ""}`;
       this._put("m" + m.entity, b.querySelector("span"), `<b>${esc(m.name)}</b>${esc(v ? this._t(s.state) : this._t("unreachable"))}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}`);
     }
-    if (this._asked && !this._ended(this._asked)) this._shut();        // emptied elsewhere, or running again
+    if (this._asked) { if (this._ended(this._asked)) this._says(this._asked); else this._shut(); }   // else: emptied elsewhere, or running again
     for (const b of this.$$("[data-switch]")) {
       const st = this._st(b.dataset.switch), on = st?.state === "on", na = !st || !["on", "off"].includes(st.state);
       b.classList.toggle("on", on); b.classList.toggle("na", na); b.setAttribute("aria-pressed", on);
@@ -223,13 +224,15 @@ class CavePlanCard extends HTMLElement {
     const m = this._c.floors.flatMap(f => f.machines || []).find(x => x.entity === e);
     if (!m?.emptied || !this._ended(m)) return this._more(e);
     this._asked = m; this._askedAt = Date.now(); const box = this.$(".ask"); box.setAttribute("aria-label", m.name);
-    this._put("ask", box.querySelector("p"), `<b>${esc(m.name)}</b>${esc(this._t(this._st(e).state))}`);
+    this._says(m);
     this._put("ask1", this.$("[data-empty]"), esc(this._t("emptied"))); this._put("ask2", this.$("[data-details]"), esc(this._t("details"))); this._put("ask3", this.$("[data-shut]"), esc(this._t("close")));
     box.showModal();
   }
+  _says(m) { this._put("ask", this.$(".ask p"), `<b>${esc(m.name)}</b> ${esc(this._t(this._st(m.entity).state))}`); }
+  _early() { return Date.now() - this._askedAt < 400; }   // the second tap of a double tap on the machine
   _shut() { this._asked = null; this.$?.(".ask").close(); }
   _answer(d) {      // the window's three buttons
-    const m = this._asked; if (!m || Date.now() - this._askedAt < 400) return;   // the second tap of a double tap
+    const m = this._asked; if (!m || this._early()) return;
     this._shut();
     if (d.details) this._more(m.entity); else if (d.empty && this._ended(m)) this._call("button", "press", {entity_id: m.emptied});
   }
@@ -254,9 +257,10 @@ class CavePlanCard extends HTMLElement {
     root.addEventListener("pointermove", e => { if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 12) stop(); });
     root.addEventListener("pointerdown", e => { this._held = false; this._down = Date.now(); from = [e.clientX, e.clientY]; stop(); const b = e.target.closest("[data-switch]"); if (b) this._hold = setTimeout(() => { this._held = true; this._more(b.dataset.switch); }, HOLD_MS); });
     for (const n of ["pointerup", "pointercancel", "pointerleave"]) root.addEventListener(n, stop);
+    root.addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });   // a held key is one press
     root.addEventListener("contextmenu", e => { if (e.target.closest("[data-switch]")) e.preventDefault(); });
     root.addEventListener("click", e => { if (this._held && e.detail) { this._held = false; return; }
-      if (e.target.matches(".ask")) return this._shut();   // beside the window
+      if (e.target.matches(".ask")) { if (!this._early()) this._shut(); return; }   // beside the window
       const b = e.target.closest(".ask button,[data-switch],[data-tv],[data-more],[data-go]"); if (!b) return;
       if (b.closest(".ask")) this._answer(b.dataset); else if (b.dataset.machine) this._machineTap(b.dataset.machine); else if (b.dataset.tv) this._tvTap(this._tv); else if (b.dataset.switch) this._call("homeassistant", "toggle", {entity_id: b.dataset.switch}); else if (b.dataset.go) this._go(b.dataset.go); else this._more(b.dataset.more); });
   }

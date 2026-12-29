@@ -175,6 +175,7 @@ LOOKS = {
         (
             *("_listen", "_more", "hass", "_hold", "_held", "_down", "_up", "_full", "_size"),
             *("_tm", "_machineTap", "_ended", "_asked", "_askedAt", "_shut", "_answer"),
+            *("_says", "_early"),
         ),
     ),
 }

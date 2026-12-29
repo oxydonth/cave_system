@@ -2974,7 +2974,7 @@ flowchart LR
   They make one websocket call (`history/history_during_period`), and navigate only under `/cave-heating` and to `/cave-neon/neon` and `/cave-neon/plan` (work package 86; written out, both pages of the system that every user may open); they use no `fetch`, WebSocket, `eval`, storage or resource of another host, and escape every name and state.
   The month card (work package 84) calls only the three actions `cave_heating.month`, `cave_costs.month` and `cave_laundry.month`, which change nothing, through one function that refuses any other domain, and navigates only under `/cave-heating`.
   The neon card is a subclass of the wall card that neither overrides, assigns nor calls what calls a service, holds the list of what may be switched or handles a tap, and that listens for, presses, navigates and schedules nothing; it alone uses `document`, in one fixed form that registers its font from the release (same host).
-  The neon plan card (work package 86) is a subclass of the plan card held to the same, with the listeners, the long press and the whole-screen rule the plan card's.
+  The neon plan card (work package 86) is a subclass of the plan card held to the same, with the listeners, the long press, the window of a machine that is done and the whole-screen rule the plan card's.
   The TV's part of the wall card (work package 82, section 23) is a file of its own, `cave-tv-card.js`, with a small limit of its own: the wall card puts its element among its buttons and hands it `hass` and its configuration, and no other element gets them.
   It has no websocket call and does not navigate.
   A missing or failing file leaves the wall card drawn without the TV.

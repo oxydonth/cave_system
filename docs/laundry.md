@@ -135,7 +135,7 @@ machine for all. The list replaces the helper's phone, so name that one too if i
 told. Apply it with `./cave apply`.
 
 With `recipients`, the message also goes from every listed phone once the machine is no longer
-done: "Emptied" pressed on any phone or on the card, the machine being switched off (with
+done: "Emptied" pressed on any phone, on the card or on the floor plan, the machine being switched off (with
 [`off_power`](#a-machine-that-is-switched-off)), the machine starting its next run, or the 12
 hours running out. A reminder, or the next message of the same machine, replaces the one on the
 phone instead of adding to it. This works with the Home Assistant app
@@ -263,8 +263,9 @@ refuses a file that has it.
 ## 5. Every day
 
 - When a machine is done, the notification says so; press "Emptied" on the phone, on the card
-  or, with a floor plan, in the window that a tap on the machine opens there, once it is emptied. Without that, the machine becomes idle at its next run, after 12 hours, or,
-  with `off_power`, when you switch it off.
+  or, with a floor plan, in the window that a tap on the machine opens there, once it is emptied.
+  Without that, the machine becomes idle at its next run, after 12 hours, or, with `off_power`,
+  when you switch it off.
   Each removes the notification from Home Assistant, and, with `recipients`, from the listed
   phones ([Who is told](#who-is-told)). Without `recipients` the copy on the phone stays until you
   swipe it away, and its button then does nothing.
