@@ -536,21 +536,56 @@ def test_a_late_delivery_is_no_delay() -> None:
     [
         ("wurde zugestellt", "delivered"),
         ("ist zugestellt", "delivered"),
+        ("wurde in Ihrem Briefkasten zugestellt", "delivered"),
+        ("wurde in Ihren Briefkasten zugestellt", "delivered"),
         ("wurde bei Ihrem Nachbarn zugestellt", "delivered"),
+        ("wurde bei einem Nachbarn zugestellt", "delivered"),
+        ("wurde an Ihren Nachbarn zugestellt", "delivered"),
+        ("wurde an einen Nachbarn zugestellt", "delivered"),
         ("wurde an der Haustür zugestellt", "delivered"),
+        ("wurde vor Ihrer Wohnungstür zugestellt", "delivered"),
+        ("wurde am Ablageort zugestellt", "delivered"),
+        ("wurde am gewünschten Ablageort zugestellt", "delivered"),
+        ("ist im Briefkasten zugestellt", "delivered"),
         ("wurde nicht zugestellt", "not_delivered"),
         ("wurde nicht im Briefkasten zugestellt", "not_delivered"),
         ("wurde im Briefkasten nicht zugestellt", "not_delivered"),
-        ("wurde an eine Filiale zugestellt", None),  # still to be fetched there
-        ("wurde an Ihre Wunschfiliale zugestellt", None),
+        # Not there yet.
+        ("wird im Briefkasten zugestellt", None),
+        ("ist in Kürze zugestellt", None),
+        ("ist im Laufe des Tages zugestellt", None),
+        ("wurde an DHL übergeben und wird zugestellt", None),
+        ("wurde im Paketzentrum bearbeitet und wird zugestellt", None),
+        ("ist in Zustellung und wird gleich zugestellt", "out_for_delivery"),
+        ("ist im Zustellfahrzeug und wird gleich zugestellt", "out_for_delivery"),
+        # Still to be fetched, or not here at all.
+        ("wurde an eine Filiale zugestellt", None),
+        ("wurde in einer unserer Filialen zugestellt", None),
         ("wurde in der Packstation 101 zugestellt", None),
-        ("wurde in einem DHL Paketshop zugestellt", None),
-        ("wird im Briefkasten zugestellt", None),  # not yet
+        ("wurde an einen Abholpunkt zugestellt", None),
+        ("wurde an den Absender zugestellt", None),
+        ("wurde bei keinem Nachbarn zugestellt", None),
     ],
 )
 def test_where_dhl_left_a_parcel(words: str, status: str | None) -> None:
     report = read(m.DHL_LETTERBOX.changed("wurde im Briefkasten zugestellt", words))
     assert (report.status if report else None) == status
+
+
+@pytest.mark.parametrize(
+    ("words", "window"),
+    [
+        ("heute zwischen 09:10 - 10:40 Uhr am Ablageort", (time(9, 10), time(10, 40))),
+        ("heute zwischen 09:10 \u2013 10:40 Uhr", (time(9, 10), time(10, 40))),
+        ("heute zwischen 09:10 und 10:40 Uhr", (time(9, 10), time(10, 40))),
+        ("heute zwischen 09:10 bis 10:40 Uhr", (time(9, 10), time(10, 40))),
+        ("heute, Filiale offen zwischen 09:10 - 10:40 Uhr", (None, None)),
+        ("morgen zwischen 09:10 - 10:40 Uhr", (None, None)),
+    ],
+)
+def test_the_window_of_dhl(words: str, window: tuple[time | None, time | None]) -> None:
+    mail = m.DHL_TRACKED.changed("heute zwischen 14:10 - 15:40 Uhr", words)
+    assert told(mail) == ("dhl", "out_for_delivery", TODAY, None, *window)
 
 
 def test_a_window_of_dhl_that_cannot_be_is_none() -> None:

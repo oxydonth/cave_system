@@ -267,11 +267,13 @@ def _first_status(subject: str, rules: Iterable[tuple[str, str]]) -> str | None:
 _MOVED: Final = r"verschoben|verschiebt|verzögert|verzögerung|verspätet sich|delayed|rescheduled"
 
 
-# Where DHL left a parcel, as its subject names it: "im Briefkasten ", "bei Ihrem Nachbarn ". A
-# branch or a Packstation is no such place: the parcel still has to be fetched there.
+# Where DHL left a parcel, as its subject names it. Only these places: a branch still keeps the
+# parcel, "wird" is not yet, and a parcel wrongly called delivered leaves the list for good.
 _DHL_PLACE: Final = (
-    r"(?:im|in|am|an|bei|beim|vor|hinter)"
-    r"(?: (?!nicht\b|\w*(?:filiale|station|shop|agentur)\b)\w+){1,4} "
+    r"(?:(?:im|in Ihrem|in Ihren) Briefkasten"
+    r"|(?:bei|an) (?:Ihrem|Ihren|einem|einen) Nachbarn"
+    r"|(?:an|vor) (?:der|Ihrer) (?:Haus|Wohnungs)tür"
+    r"|am (?:gewünschten )?Ablageort) "
 )
 
 
@@ -296,8 +298,12 @@ def _dhl(subject: str, text: str, sent: date) -> _Found | None:
     if status is None:
         return None
     if status == OUT_FOR_DELIVERY:
-        window = re.search(rf"\bheute zwischen {_CLOCK} ?(?:-|und) ?{_CLOCK} Uhr", text, re.I)
-        start, until = _full_clock(window, text) if window else (None, None)
+        window = re.search(
+            rf"\bheute zwischen {_CLOCK} ?(?:[{_DASHES}]|und|bis) ?{_CLOCK} Uhr\b", text, re.I
+        )
+        if window is None:
+            return _Found(status, day=sent)
+        start, until = _window(_time(window[1], window[2]), _time(window[3], window[4]))
         return _Found(status, day=sent, start=start, until=until)
     if status != ANNOUNCED:
         return _Found(status)
