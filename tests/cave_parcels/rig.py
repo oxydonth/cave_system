@@ -14,6 +14,7 @@ from datetime import datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -132,6 +133,9 @@ class Home:
     async def start(self, *, config: str | None = CONFIG, count: bool = True) -> None:
         await self.hass.config.async_set_time_zone("Europe/Berlin")
         self.entry.add_to_hass(self.hass)
+        # The coordinator the integration keeps at a loaded entry: its actions refuse once it has
+        # counted three refused logins.
+        self.entry.runtime_data = SimpleNamespace(auth_errors=0)
         er.async_get(self.hass).async_get_or_create(
             "sensor",
             "imap",

@@ -20,7 +20,7 @@ target is; the home mode has a tile of its own, as a heading's badge is lower th
 
 What counts as a failed card was read from the frontend this project pins
 (``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 required, and
-again 20261125.7, the one Home Assistant 2026.12.3 requires, which has the same elements):
+again 20261125.7, the one Home Assistant 2026.12.4 requires, which has the same elements):
 
 * ``hui-error-card``: a card whose type is unknown, whose configuration is rejected (``setConfig``
   threw) or that could not be created. It shows "Configuration error" or the reason.
