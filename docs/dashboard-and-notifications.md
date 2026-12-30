@@ -153,7 +153,9 @@ takes no room.
 **The parcels' page** (`/cave-heating/parcels`) has one block per parcel: the carrier, then the
 expected day and time window ("today 14:00–16:00", "by Fri 25.12.", "no day known yet") and
 "announced" or "out for delivery"; or "ready for pickup", "could not be delivered", "overdue" (with
-the day it was expected) or "delivered today". What comes next stands first: today's with a time
+the day it was expected) or "delivered today". When the carrier wrote something about it that the
+system does not know, the block also says "New message from DHL, please look at the mail."
+([parcels.md](parcels.md#5-what-you-see)). What comes next stands first: today's with a time
 window, today's without one, "by" a day whose first day has come, out for delivery without a day,
 waiting in a shop, later days, no day known, not delivered, overdue and last delivered. The start
 view's card and the wall card's chip name the first of these that is still to come (the chip says

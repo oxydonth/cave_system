@@ -233,17 +233,16 @@ def apply(records: dict[Key, Record], report: Report) -> None:
 
 
 def note(records: dict[Key, Record], found: Mention) -> None:
-    """A message about a parcel of the list that was not understood (P13): the list says so until
-    a later one is. It changes nothing else, and a parcel that is not in the list not at all."""
-    key = (found.carrier, found.number)
-    record = records.get(key)
-    if record is None or record.left is not None or record.status == DELIVERED:
-        return
-    if found.sent < record.last and not record.ahead:
-        return
-    # After one dated ahead every message that arrives later counts (P3).
-    at = record.last if found.ahead else found.sent
-    records[key] = replace(record, unread=max(at, record.unread or at))
+    """A message not understood that names parcels of the list (P13): each says so until a later
+    message about it is. Nothing else changes, and nothing for a parcel that is not listed."""
+    for number in found.numbers:
+        key = (found.carrier, number)
+        record = records.get(key)
+        if record is None or record.left is not None or record.status == DELIVERED:
+            continue
+        if found.sent < record.last and not record.ahead:
+            continue
+        records[key] = replace(record, unread=max(found.sent, record.unread or found.sent))
 
 
 def _leaves(record: Record, today: date, forget_after: int, zone: tzinfo) -> bool:

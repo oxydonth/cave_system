@@ -78,12 +78,12 @@ class Report:
 
 @dataclass(frozen=True, slots=True)
 class Mention:
-    """A message about one parcel whose words fit no pattern of its carrier (P13)."""
+    """A message whose words fit no pattern of its carrier, and every number in it that may be a
+    parcel's (P13)."""
 
     carrier: str
-    number: str
+    numbers: frozenset[str]
     sent: datetime
-    ahead: bool = False  # as a ``Report``'s
 
 
 # --- Text --------------------------------------------------------------------------------------
@@ -544,6 +544,15 @@ _NUMBERS: Final = {
     AMAZON: r"\b(\d{3}-\d{7}-\d{7})\b",
 }
 
+# The same numbers without the word before them, which a carrier may change as well. Only for a
+# ``Mention``: a number that is no listed parcel's does nothing there (P13).
+_BARE_NUMBERS: Final = {
+    **_NUMBERS,
+    "dhl": r"\b([A-Z]{0,4}\d{10,34})\b",
+    "hermes": r"\b([A-Z]{0,2}\d{13,20})\b",
+    "dpd": r"\b(\d{14})\b",
+}
+
 _FROM_AMAZON: Final = re.compile(
     r"\b(?:(?:Ihre|deine) Amazon(?:\.de)? Sendung|Sendung von Amazon"
     r"|Versender & Paketnummer: ?Amazon|From Amazon|Von Amazon)\b",
@@ -556,20 +565,14 @@ def carrier_of(sender: str) -> str | None:
     return SENDERS.get(sender.strip().lower())
 
 
-def _number(carrier: str, subject: str, text: str) -> str | None:
-    """The parcel's number in a normalised message."""
-    pattern = _NUMBERS[carrier]
-    found = re.search(pattern, text, re.I) or re.search(pattern, subject, re.I)
-    return None if found is None else found[1]
-
-
 def mention(sender: str, subject: str, text: str, sent: datetime) -> Mention | None:
-    """Which parcel a message is about that ``parse`` makes nothing of, or ``None`` (P13)."""
+    """Which parcels a message may be about that ``parse`` makes nothing of, or ``None`` (P13)."""
     carrier = carrier_of(sender)
     if carrier is None:
         return None
-    number = _number(carrier, normalise(subject[:MAX_SUBJECT]), normalise(text))
-    return None if number is None else Mention(carrier, number.upper(), sent)
+    said = f"{normalise(subject[:MAX_SUBJECT])} {normalise(text)}".upper()
+    numbers = frozenset(re.findall(_BARE_NUMBERS[carrier], said))
+    return Mention(carrier, numbers, sent) if numbers else None
 
 
 def parse(
@@ -593,7 +596,7 @@ def parse(
         lined = ""
     subject = normalise(subject[:MAX_SUBJECT])
     text = normalise(text)
-    number = _number(carrier, subject, text)
+    number = re.search(_NUMBERS[carrier], text, re.I) or re.search(_NUMBERS[carrier], subject, re.I)
     if number is None:
         return None
     day = sent.astimezone(zone).date()
@@ -610,10 +613,10 @@ def parse(
         # A link goes, the line ends inside it stay: no two lines become one.
         lined = _LINK.sub(lambda link: " " + "\n" * link[0].count("\n"), lined)
         lined = lined.translate(_INVISIBLE).replace("*", "")
-        contents = extract(carrier, subject, number, lined)
+        contents = extract(carrier, subject, number[1], lined)
     return Report(
         carrier=carrier,
-        number=number.upper(),
+        number=number[1].upper(),
         status=found.status,
         sent=sent,
         day=found.day,

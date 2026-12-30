@@ -4686,11 +4686,11 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   Stated limits: an Amazon order in two parcels is one entry, so both go; a wrong pair takes the other parcel's Amazon record along; a record that did not exist yet shows as a new line; nothing on the dashboard brings a parcel back.
 
 - **P13 A message not understood is said** (decided by the owner on 30 December 2026; a carrier changes its words without telling).
-  A message of a known sender that names the number of a parcel in the list, but whose words fit no pattern of its carrier, marks that parcel: the parcels' page says that there is a new message from the carrier and to look at the mail.
+  A message of a known sender that names the number of a parcel in the list, with or without the usual word before it, but whose words fit no pattern of its carrier, marks that parcel, and each one if it names several: the parcels' page says that there is a new message from the carrier and to look at the mail.
   The mark holds the carrier's name and nothing of the message (P4), changes neither status, day nor how long the parcel stays (P8), and brings no parcel into the list.
   It goes with the first message about the parcel that is understood and is not older, and with the delivery.
   At a pair (P7) the carrier's mark counts first, Amazon's only when the carrier has said nothing since.
-  Stated limits: a message about something else than the delivery that names the number, such as an advertisement or an invoice, marks the parcel too; a forged one can do the same (P3), and no more than that.
+  Stated limits: a message about something else than the delivery that names the number, such as an advertisement or an invoice, marks the parcel too; a forged one can do the same (P3), and no more than that; one dated ahead of its reading has the time of its reading, so that only what is dated later ends its mark.
 
 ### 19.4 Configuration and entities
 
@@ -4730,7 +4730,7 @@ The next arrival is today's, else one out for delivery without a day, else what 
 On the generated dashboard a card on the start view under the same condition, which a tap opens in the same way, and a card on "More" that leads to the page.
 With `details_for` the page holds under the list the card `cave-parcels-card.js`: it asks when the page is opened and when `sensor.cave_parcels` changes, keeps the answer nowhere else, drops it when the page is left, and lists every parcel of it (one without a text under its carrier's name), each one not delivered with the button of P12; for everybody else, and after an error, it takes no room.
 It is on no other dashboard.
-The parcels' page is a subview, there only with `parcels.yaml`: one block per parcel with carrier, expected day and time window and status, what comes next first (today's with a window, today's without, "by" a day whose first day has come, out for delivery without a day, what waits in a shop, later days, no day known, not delivered, overdue, delivered today; the card and the chip name the first one still to come), a sentence when there is none, another when the parcels are not known (sensor missing or unavailable), and the note that the mailbox has been unreachable for more than a day.
+The parcels' page is a subview, there only with `parcels.yaml`: one block per parcel with carrier, expected day and time window and status, what comes next first (today's with a window, today's without, "by" a day whose first day has come, out for delivery without a day, what waits in a shop, later days, no day known, not delivered, overdue, delivered today; the card and the chip name the first one still to come), a sentence at a parcel with a message that was not understood (P13), one when there is no parcel, another when the parcels are not known (sensor missing or unavailable), and the note that the mailbox has been unreachable for more than a day.
 Its back arrow leads back to where it was opened, so it has no `back_path`.
 Without a known day the wall card's line says only that a parcel is on its way, the start view's that it is out for delivery or on its way.
 

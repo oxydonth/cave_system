@@ -127,7 +127,7 @@ def _judge(
     zone: tzinfo,
     details: bool,
 ) -> tuple[Report | Mention | None, str | None]:
-    """What a message says, by its text or by ``part``, its HTML one; only which parcel it is about
+    """What a message says, by its text or by ``part``, its HTML one; only which parcels it names
     when its words fit no pattern (P13). Without a report by its text the second value names the
     HTML part, if it has one."""
     sender = str(message.get("sender") or "")
@@ -139,11 +139,12 @@ def _judge(
     report = parse(sender, subject, text, sent, zone, details=details, plain=part is None)
     # The text part may be a stub; the content is then in the HTML one only (P1).
     html = _html_part(message) if report is None and part is None else None
-    found = report or mention(sender, subject, text, sent)
-    if found is not None and sent > now:
+    if report is None:
+        return mention(sender, subject, text, min(sent, now)), html
+    if sent > now:
         # Its days count from the written date; its place among the messages does not (P3).
-        found = replace(found, sent=now, ahead=True)
-    return found, html
+        report = replace(report, sent=now, ahead=True)
+    return report, None
 
 
 async def _answers(fetch: Fetch, number: int) -> bool:

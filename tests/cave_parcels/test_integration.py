@@ -95,12 +95,44 @@ async def test_a_message_of_unknown_words_is_said_at_its_parcel(home: Home) -> N
     await home.arrive(raw(later.changed("im Briefkasten", "auf dem Mars")))
     assert said() == [None, "dhl"]
     assert home.listed() == [("dhl", "announced"), ("dhl", "announced")]
+    html = "<html><body><p>Nummer</p><p>JJD000000000000000002</p></body></html>"
     stub = m.Mail(m.DHL_DONE, "Neues", "Ihr Programm zeigt kein HTML.", later.sent)
-    html = "<html><body><p>Ihre Sendungsnummer</p><p>JJD000000000000000002</p></body></html>"
     await home.arrive(raw(stub, html=html))
     assert said() == ["dhl", "dhl"]
     await home.arrive(raw(replace(m.DHL_TODAY, sent=m.SENT + timedelta(minutes=20))))
     assert said() == [None, "dhl"]
+
+
+async def test_the_text_names_the_parcel_and_the_html_says_nothing(home: Home) -> None:
+    await home.start()
+    await home.arrive(raw(m.DHL_ANNOUNCED))
+    text = m.Mail(m.DHL, "Neues", f"Zu {m.DHL_NUMBER}", m.SENT + timedelta(minutes=10))
+    await home.arrive(raw(text, html="<html><body><p>Nur ein Bild</p></body></html>"))
+    assert home.attributes["parcels"][0]["unread"] == "dhl"
+
+
+async def test_the_html_is_understood_though_the_text_names_the_parcel(home: Home) -> None:
+    await home.start()
+    text = m.Mail(m.DHL, "Neues", f"Zu {m.DHL_NUMBER}")
+    html = (
+        "<html><body><p>Ihre Sendung wird Ihnen heute zugestellt.</p>"
+        f"<p>Ihre Sendungsnummer</p><p>{m.DHL_NUMBER}</p></body></html>"
+    )
+    await home.arrive(raw(text, html=html))
+    assert home.listed() == [("dhl", "out_for_delivery")]
+
+
+async def test_one_not_understood_and_dated_ahead_has_the_time_of_its_reading(
+    home: Home, freezer: FrozenDateTimeFactory
+) -> None:
+    await home.start()
+    await home.arrive(raw(m.DHL_ANNOUNCED))
+    ahead = m.Mail(m.DHL, "Neues", f"Zu {m.DHL_NUMBER}", m.SENT + timedelta(days=1))
+    await home.arrive(raw(ahead))
+    assert home.attributes["parcels"][0]["unread"] == "dhl"
+    freezer.tick(timedelta(hours=2))
+    await home.arrive(raw(replace(m.DHL_TODAY, sent=m.SENT + timedelta(hours=2))))
+    assert home.attributes["parcels"][0]["unread"] is None
 
 
 async def test_what_a_message_says_is_worked_out_away_from_the_event_loop(

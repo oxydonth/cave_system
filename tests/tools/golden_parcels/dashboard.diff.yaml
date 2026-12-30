@@ -215,7 +215,7 @@ changes:
         #}out for delivery{% else %}{#
         #}announced{% endif %}
         {%- endif %}
-        {%- if p.unread in carriers %}
+        {%- if p.unread is string and p.unread in carriers %}
 
         {% set sender = cave_name(carriers[p.unread]) %}{#
         #}New message from {{ sender }}, please look at the mail.

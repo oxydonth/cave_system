@@ -295,7 +295,7 @@ async def test_a_malformed_day_is_no_day(hass: HomeAssistant, day: Any) -> None:
 @pytest.mark.usefixtures("clock")
 async def test_a_message_not_understood_is_said_at_its_parcel(hass: HomeAssistant) -> None:
     lines = [line("dhl", unread="amazon"), line("dpd", overdue=True, days=None, unread="dpd")]
-    lines += [line("ups", unread=None), line("hermes", unread="<b>")]
+    lines += [line("ups", unread=["ups"]), line("hermes", unread="<b>")]
     said = {part.split()[1]: part.partition("New message")[2] for part in blocks(hass, lines)}
     assert said == {
         "DHL": " from Amazon, please look at the mail.",
@@ -303,6 +303,14 @@ async def test_a_message_not_understood_is_said_at_its_parcel(hass: HomeAssistan
         "UPS": "",
         "Hermes": "",
     }
+
+
+@pytest.mark.usefixtures("clock")
+async def test_the_new_message_is_a_paragraph_of_its_own(hass: HomeAssistant) -> None:
+    lines = [line("dhl", unread="dhl"), line("dpd")]
+    hass.states.async_set(PARCELS, "2", {"parcels": lines, "listed": 2})
+    text = str(Template(parcels_page_template(), hass).async_render(parse_result=False))
+    assert "\n\nNew message from DHL, please look at the mail.\n\n---\n" in text
 
 
 @pytest.mark.usefixtures("clock")

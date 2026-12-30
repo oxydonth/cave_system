@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from custom_components.cave_parcels.parser import MAX_SOURCE, Report, normalise, parse
+from custom_components.cave_parcels.parser import MAX_SOURCE, Report, mention, normalise, parse
 
 from . import messages as m
 
@@ -690,3 +690,30 @@ def test_a_day_further_than_three_weeks_ahead_is_not_taken(ahead: int, taken: bo
     report = parse(mail.sender, mail.subject, mail.text, mail.sent, m.ZONE)
     assert report
     assert report.day == (day if taken else None)
+
+
+# --- P13: a message not understood ---------------------------------------------------------------
+
+DHL_2 = "JJD000000000000000002"
+
+
+@pytest.mark.parametrize(
+    ("sender", "subject", "text", "numbers"),
+    [
+        (m.DHL, "Neues", f"Ihre Sendungsnummer\n{m.DHL_NUMBER}", {m.DHL_NUMBER}),
+        (m.DHL, "Neues", f"Ihre Sendung {m.DHL_NUMBER} liegt im Garten.", {m.DHL_NUMBER}),
+        (m.DHL, f"Neues zu {m.DHL_NUMBER.lower()}", "Hallo", {m.DHL_NUMBER}),
+        (m.DHL, "Neues", f"<p>{m.DHL_NUMBER}</p><p>{DHL_2}</p>", {m.DHL_NUMBER, DHL_2}),
+        (m.HERMES, "Neues", f"Sendung {m.HERMES_NUMBER} im Garten", {m.HERMES_NUMBER}),
+        (m.DPD, "Neues", f"Ihr Paket {m.DPD_NUMBER} im Garten", {m.DPD_NUMBER}),
+        (m.UPS, "Neues", f"Paket {m.UPS_NUMBER} im Garten", {m.UPS_NUMBER}),
+        (m.AMAZON, "Neues", f"Bestellung {m.ORDER} im Garten", {m.ORDER}),
+        (m.DHL, "Neues", "Rufen Sie an: 0228 123456, PLZ 53113", None),
+        ("shop@example.com", "Neues", f"Ihre Sendungsnummer {m.DHL_NUMBER}", None),
+    ],
+)
+def test_the_parcels_a_message_names(
+    sender: str, subject: str, text: str, numbers: set[str] | None
+) -> None:
+    found = mention(sender, subject, text, m.SENT)
+    assert (set(found.numbers) if found else None) == numbers

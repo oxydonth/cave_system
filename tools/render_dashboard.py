@@ -2920,7 +2920,7 @@ def parcels_page_template() -> str:
         + _raw("parcel_announced")
         + "{% endif %}\n"
         "{%- endif %}\n"
-        "{%- if p.unread in carriers %}\n"
+        "{%- if p.unread is string and p.unread in carriers %}\n"
         "\n"
         "{% set sender = cave_name(carriers[p.unread]) %}{#\n#}"
         + _raw("parcel_unread", carrier="{{ sender }}")
