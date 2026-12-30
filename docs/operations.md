@@ -1068,8 +1068,8 @@ Install again, at once (below). Every outcome of a request the server accepted i
 request is an error in Home Assistant's dialog instead), `Not updated: Home Assistant asked for …`
 included (the release is installed already, failed before, or is no longer the newest),
 because someone pressed and waits; a rollback also sends its alert. While the update runs, the
-entry shows its stage and a bar that moves with the time the steps usually take. During the switch Home Assistant is stopped if the release changes what
-it runs, and the dialog says beforehand whether it does, in its summary and right after the first line
+entry shows its stage and a bar that moves with the time the steps usually take. During the
+switch Home Assistant is stopped if the release changes what it runs, and the dialog says beforehand whether it does, in its summary and right after the first line
 of the notes ([What an update restarts](#what-an-update-restarts)); if it does, the page loses its
 connection for about a minute and reconnects by itself. A request
 run that is killed, or cut off by a power cut, is ended by the recovery that follows it (or by the

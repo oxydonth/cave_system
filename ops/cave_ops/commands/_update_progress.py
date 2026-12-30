@@ -3,7 +3,8 @@
 A run says at each of its steps where the bar stands, where it stands when the step is done, and
 how long the step usually takes; ``cave_update`` moves the bar between the two. The step's part of
 the bar is its part of the time that is still ahead, so nothing has to be known about the whole
-run at its start, the bar never goes back, and a step that is left out costs no jump at the end.
+run at its start, no step takes the bar back, and a step that is left out costs no jump at the
+end. Only a way back does: it says no progress, and the bar shows its stage.
 
 The seconds are what the home's server took from 27 to 30 December 2026 (its journal), rounded.
 They need not be right: only their proportions show, and on a slower machine every step is slower.
