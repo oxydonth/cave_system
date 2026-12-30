@@ -103,11 +103,12 @@ async def test_a_message_of_unknown_words_is_said_at_its_parcel(home: Home) -> N
     assert said() == [None, "dhl"]
 
 
-async def test_the_text_names_the_parcel_and_the_html_says_nothing(home: Home) -> None:
+@pytest.mark.parametrize("words", ["Nur ein Bild", "Fragen? 02280000000001"])
+async def test_the_text_names_the_parcel_and_the_html_does_not(home: Home, words: str) -> None:
     await home.start()
     await home.arrive(raw(m.DHL_ANNOUNCED))
     text = m.Mail(m.DHL, "Neues", f"Zu {m.DHL_NUMBER}", m.SENT + timedelta(minutes=10))
-    await home.arrive(raw(text, html="<html><body><p>Nur ein Bild</p></body></html>"))
+    await home.arrive(raw(text, html=f"<html><body><p>{words}</p></body></html>"))
     assert home.attributes["parcels"][0]["unread"] == "dhl"
 
 

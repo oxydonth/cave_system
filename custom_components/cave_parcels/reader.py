@@ -217,6 +217,8 @@ async def read_new(
                 if html is not None:
                     part = await fetch_part(number, html)
                     by_part, _ = await run(_judge, message, part, now, zone, details)
+                    if isinstance(report, Mention) and isinstance(by_part, Mention):
+                        by_part = replace(by_part, numbers=by_part.numbers | report.numbers)
                     report = by_part or report
                 if not isinstance(report, Report):
                     _LOGGER.debug("A message was left alone")
