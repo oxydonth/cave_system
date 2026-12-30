@@ -314,6 +314,35 @@ accepted:
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
+      - CVE-2026-157324
+    reason: >-
+      BusyBox 1.37.0-r31, no fixed package yet (30 December 2026): its web server httpd hands a
+      request's Proxy header to CGI scripts as HTTP_PROXY. Alpine builds BusyBox without httpd:
+      `busybox --list` in the image does not name it (looked at on 30 December 2026), so there is
+      nothing to reach. Removed with a newer image that brings a fixed BusyBox.
+    date: 2026-12-30
+    review: 2027-02-08
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - CVE-2026-120664
+    reason: >-
+      OpenSSL 3.5.9-r0 (libcrypto3, libssl3). OpenSSL's advisory of 22 December 2026 rates it low;
+      the fix comes with 3.5.11, planned for 26 January 2027. A crafted certificate chain costs up
+      to a minute of CPU time, but only in a program whose verify callback accepts every error;
+      nothing is disclosed and the chain is still refused. Read on 30 December 2026: Python
+      3.14.10's own callback (_ssl_verify_callback in Modules/_ssl.c) passes OpenSSL's verdict on
+      or refuses, never the other way round; curl 8.23.0 and FFmpeg 8.1.3 set no callback. In the
+      image's Python packages only alarmdecoder and urllib3's pyOpenSSL adapter set one, and both
+      only pass the verdict on; the system sets up neither. It runs none of the image's other
+      programs that use this OpenSSL for TLS (apk, BIND's tools, BusyBox's ssl_client, Kerberos,
+      MariaDB's client, nmap, socat). Removed once Home Assistant's image brings OpenSSL 3.5.11 or
+      newer.
+    date: 2026-12-30
+    review: 2027-02-08
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
       - CVE-2026-154739
       - CVE-2026-154740
     reason: >-
@@ -416,6 +445,31 @@ accepted:
     date: 2026-12-20
     review: 2027-02-08
   - scanner: grype
+    where: eclipse-mosquitto
+    ids:
+      - CVE-2026-157324
+    reason: >-
+      BusyBox 1.37.0-r31, no fixed package yet (30 December 2026): its web server httpd hands a
+      request's Proxy header to CGI scripts as HTTP_PROXY. Alpine builds BusyBox without httpd:
+      `busybox --list` in the image does not name it (looked at on 30 December 2026), so there is
+      nothing to reach. Removed with a newer image that brings a fixed BusyBox.
+    date: 2026-12-30
+    review: 2027-02-08
+  - scanner: grype
+    where: eclipse-mosquitto
+    ids:
+      - CVE-2026-120664
+    reason: >-
+      OpenSSL 3.5.9-r0 (libcrypto3, libssl3). OpenSSL's advisory of 22 December 2026 rates it low;
+      the fix comes with 3.5.11, planned for 26 January 2027. A crafted certificate chain costs up
+      to a minute of CPU time, but only in a program whose verify callback accepts every error;
+      nothing is disclosed and the chain is still refused. The broker verifies no certificate: its
+      one listener is plain MQTT on 1883 (mosquitto/mosquitto.conf), it has no bridge, and the
+      health check's mosquitto_sub speaks plain MQTT as well. Removed with a newer image, which
+      Dependabot proposes.
+    date: 2026-12-30
+    review: 2027-02-08
+  - scanner: grype
     where: ghcr.io/koenkk/zigbee2mqtt
     ids:
       - CVE-2026-107493
@@ -470,6 +524,40 @@ accepted:
       profile zigbee. 2.14.4, the newest release (1 December 2026), still has 1.37.0-r31.
       Removed with a newer image.
     date: 2026-12-20
+    review: 2027-02-08
+  - scanner: grype
+    where: ghcr.io/koenkk/zigbee2mqtt
+    ids:
+      - CVE-2026-157324
+    reason: >-
+      BusyBox 1.37.0-r31, no fixed package yet (30 December 2026): its web server httpd hands a
+      request's Proxy header to CGI scripts as HTTP_PROXY. Alpine builds BusyBox without httpd:
+      `busybox --list` in the image does not name it (looked at on 30 December 2026), so there is
+      nothing to reach. Removed with a newer image that brings a fixed BusyBox.
+    date: 2026-12-30
+    review: 2027-02-08
+  - scanner: grype
+    where: ghcr.io/koenkk/zigbee2mqtt
+    ids:
+      - CVE-2026-120664
+    reason: >-
+      OpenSSL 3.5.9-r0 (libcrypto3, libssl3). OpenSSL's advisory of 22 December 2026 rates it low;
+      the fix comes with 3.5.11, planned for 26 January 2027. A crafted certificate chain costs up
+      to a minute of CPU time, but only in a program whose verify callback accepts every error;
+      nothing is disclosed and the chain is still refused. Node.js 24 is such a program: its
+      callback accepts every error and the verdict is read after the handshake
+      (src/crypto/crypto_tls.cc), and Alpine's nodejs uses this OpenSSL. Zigbee2MQTT opens TLS
+      connections only as a client, to fetch the index and files of Zigbee firmware
+      (zigbee-herdsman, controller/helpers/ota.js; read on 30 December 2026); its frontend is
+      plain HTTP and the broker plain MQTT. So only somebody who answers in place of a firmware
+      server, or a trusted login that names another one in an update request, could stall
+      Zigbee2MQTT, for about a minute per connection, longer on a slow server; the automatic check
+      runs at most once a day per device. Meanwhile commands to Zigbee thermostats and readings
+      from Zigbee devices wait; the thermostats go on regulating to their last target by
+      themselves, and nothing is disclosed or changed. OpenSSL has no release with the fix yet.
+      The service runs only with the profile zigbee. Removed with a newer image that brings
+      OpenSSL 3.5.11 or newer.
+    date: 2026-12-30
     review: 2027-02-08
   - scanner: grype
     where: ghcr.io/koenkk/zigbee2mqtt
@@ -541,6 +629,31 @@ accepted:
       the newest release (the newer `latest` is no release); removed with a newer image, which
       Dependabot proposes.
     date: 2026-12-20
+    review: 2027-02-08
+  - scanner: grype
+    where: wmbusmeters/wmbusmeters
+    ids:
+      - CVE-2026-157324
+    reason: >-
+      BusyBox 1.37.0-r31, no fixed package yet (30 December 2026): its web server httpd hands a
+      request's Proxy header to CGI scripts as HTTP_PROXY. Alpine builds BusyBox without httpd:
+      `busybox --list` in the image does not name it (looked at on 30 December 2026), so there is
+      nothing to reach. Removed with a newer image that brings a fixed BusyBox.
+    date: 2026-12-30
+    review: 2027-02-08
+  - scanner: grype
+    where: wmbusmeters/wmbusmeters
+    ids:
+      - CVE-2026-120664
+    reason: >-
+      OpenSSL 3.5.9-r0 (libcrypto3, libssl3). OpenSSL's advisory of 22 December 2026 rates it low;
+      the fix comes with 3.5.11, planned for 26 January 2027. A crafted certificate chain costs up
+      to a minute of CPU time, but only in a program whose verify callback accepts every error;
+      nothing is disclosed and the chain is still refused. Nothing the service runs verifies a
+      certificate: wmbusmeters is not linked with OpenSSL, and mosquitto_pub speaks plain MQTT to
+      the broker inside the Compose network. The service runs only with the profile radio. Removed
+      with a newer image, which Dependabot proposes.
+    date: 2026-12-30
     review: 2027-02-08
   - scanner: grype
     where: wmbusmeters/wmbusmeters
