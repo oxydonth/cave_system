@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 from collections.abc import Coroutine
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,7 @@ async def test_parcels_from_the_folder_at_the_start(home: Home) -> None:
         "from": "14:00",
         "until": "16:00",
         "overdue": False,
+        "unread": None,
     }
 
 
@@ -77,6 +79,28 @@ async def test_a_stub_of_a_text_part_is_read_from_the_html(home: Home) -> None:
     home.server.folder = [raw(stub, html=html)]
     await home.start()
     assert home.listed() == [("dhl", "out_for_delivery")]
+
+
+async def test_a_message_of_unknown_words_is_said_at_its_parcel(home: Home) -> None:
+    """By its text or by its HTML part, at that parcel only, until a later message is understood."""
+    await home.start()
+    other = m.DHL_ANNOUNCED.changed(m.DHL_NUMBER, "JJD000000000000000002")
+    await home.arrive(raw(m.DHL_ANNOUNCED), raw(other))
+
+    def said() -> list[str | None]:
+        return sorted((line["unread"] for line in home.attributes["parcels"]), key=str)
+
+    assert said() == [None, None]
+    later = replace(m.DHL_LETTERBOX, sent=m.SENT + timedelta(minutes=10))
+    await home.arrive(raw(later.changed("im Briefkasten", "auf dem Mars")))
+    assert said() == [None, "dhl"]
+    assert home.listed() == [("dhl", "announced"), ("dhl", "announced")]
+    stub = m.Mail(m.DHL_DONE, "Neues", "Ihr Programm zeigt kein HTML.", later.sent)
+    html = "<html><body><p>Ihre Sendungsnummer</p><p>JJD000000000000000002</p></body></html>"
+    await home.arrive(raw(stub, html=html))
+    assert said() == ["dhl", "dhl"]
+    await home.arrive(raw(replace(m.DHL_TODAY, sent=m.SENT + timedelta(minutes=20))))
+    assert said() == [None, "dhl"]
 
 
 async def test_what_a_message_says_is_worked_out_away_from_the_event_loop(
@@ -176,7 +200,9 @@ async def test_the_list_holds_its_vocabulary_only(home: Home) -> None:
     home.server.folder = [raw(m.DHL_TODAY), raw(m.AMAZON_OUT), raw(m.UPS_TOMORROW)]
     await home.start()
     for line in home.attributes["parcels"]:
-        assert set(line) == {"carrier", "status", "day", "day_latest", "from", "until", "overdue"}
+        assert set(line) == {
+            *("carrier", "status", "day", "day_latest", "from", "until", "overdue", "unread"),
+        }
         assert line["carrier"] in CARRIERS
         assert line["status"] in STATUSES
 

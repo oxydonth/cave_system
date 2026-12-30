@@ -76,6 +76,16 @@ class Report:
     contents: Contents | None = field(default=None, repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class Mention:
+    """A message about one parcel whose words fit no pattern of its carrier (P13)."""
+
+    carrier: str
+    number: str
+    sent: datetime
+    ahead: bool = False  # as a ``Report``'s
+
+
 # --- Text --------------------------------------------------------------------------------------
 
 _MARKUP: Final = re.compile(
@@ -546,6 +556,22 @@ def carrier_of(sender: str) -> str | None:
     return SENDERS.get(sender.strip().lower())
 
 
+def _number(carrier: str, subject: str, text: str) -> str | None:
+    """The parcel's number in a normalised message."""
+    pattern = _NUMBERS[carrier]
+    found = re.search(pattern, text, re.I) or re.search(pattern, subject, re.I)
+    return None if found is None else found[1]
+
+
+def mention(sender: str, subject: str, text: str, sent: datetime) -> Mention | None:
+    """Which parcel a message is about that ``parse`` makes nothing of, or ``None`` (P13)."""
+    carrier = carrier_of(sender)
+    if carrier is None:
+        return None
+    number = _number(carrier, normalise(subject[:MAX_SUBJECT]), normalise(text))
+    return None if number is None else Mention(carrier, number.upper(), sent)
+
+
 def parse(
     sender: str,
     subject: str,
@@ -567,7 +593,7 @@ def parse(
         lined = ""
     subject = normalise(subject[:MAX_SUBJECT])
     text = normalise(text)
-    number = re.search(_NUMBERS[carrier], text, re.I) or re.search(_NUMBERS[carrier], subject, re.I)
+    number = _number(carrier, subject, text)
     if number is None:
         return None
     day = sent.astimezone(zone).date()
@@ -584,10 +610,10 @@ def parse(
         # A link goes, the line ends inside it stay: no two lines become one.
         lined = _LINK.sub(lambda link: " " + "\n" * link[0].count("\n"), lined)
         lined = lined.translate(_INVISIBLE).replace("*", "")
-        contents = extract(carrier, subject, number[1], lined)
+        contents = extract(carrier, subject, number, lined)
     return Report(
         carrier=carrier,
-        number=number[1].upper(),
+        number=number.upper(),
         status=found.status,
         sent=sent,
         day=found.day,

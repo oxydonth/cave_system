@@ -293,13 +293,26 @@ async def test_a_malformed_day_is_no_day(hass: HomeAssistant, day: Any) -> None:
 
 
 @pytest.mark.usefixtures("clock")
+async def test_a_message_not_understood_is_said_at_its_parcel(hass: HomeAssistant) -> None:
+    lines = [line("dhl", unread="amazon"), line("dpd", overdue=True, days=None, unread="dpd")]
+    lines += [line("ups", unread=None), line("hermes", unread="<b>")]
+    said = {part.split()[1]: part.partition("New message")[2] for part in blocks(hass, lines)}
+    assert said == {
+        "DHL": " from Amazon, please look at the mail.",
+        "DPD": " from DPD, please look at the mail.",
+        "UPS": "",
+        "Hermes": "",
+    }
+
+
+@pytest.mark.usefixtures("clock")
 async def test_the_page_in_german(hass: HomeAssistant) -> None:
     lines = [
         line("hermes", "ready_for_pickup", None),
         line("dhl", days=-1, overdue=True),
         line("ups", "out_for_delivery", **{"from": "14:00", "until": "16:00"}),
         line("dpd", "out_for_delivery", None),
-        line("amazon", days=None),
+        line("amazon", days=None, unread="amazon"),
         line("dhl", "not_delivered", None),
         line("dhl", "delivered"),
     ]
@@ -311,7 +324,8 @@ async def test_the_page_in_german(hass: HomeAssistant) -> None:
         "### UPS **heute 14:00\u201316:00 Uhr** in Zustellung",
         "### DPD **in Zustellung**",
         "### Hermes **abholbereit**",
-        "### Amazon **noch kein Termin bekannt** angekündigt",
+        "### Amazon **noch kein Termin bekannt** angekündigt"
+        " Neue Nachricht von Amazon, bitte in der Mail nachsehen.",
         "### DHL **nicht zugestellt**",
         "### DHL **überfällig** erwartet So 12.04.",
         "### DHL **heute zugestellt**",

@@ -29,6 +29,7 @@ from .parser import (
     OUT_FOR_DELIVERY,
     READY_FOR_PICKUP,
     STATUSES,
+    Mention,
     Report,
 )
 
@@ -70,6 +71,7 @@ class Record:
     listed: bool = False  # it was in the list at some time
     done: bool = False  # taken off the list by a person (P12): it pairs with nothing any more
     contents: Contents | None = field(default=None, repr=False)  # P11; never in a log
+    unread: datetime | None = None  # a later message whose words fit no pattern (P13)
 
     @property
     def key(self) -> Key:
@@ -97,6 +99,7 @@ class Record:
             "ahead": self.ahead,
             "listed": self.listed,
             "done": self.done,
+            "unread": None if self.unread is None else self.unread.isoformat(),
         }
         if self.contents is not None:
             found["contents"] = self.contents.to_dict()
@@ -140,6 +143,7 @@ class Record:
             listed=bool(data["listed"]),
             done=bool(data.get("done", False)),  # a list stored before P12 has none
             contents=from_stored(data.get("contents")),
+            unread=None if data.get("unread") is None else moment(data["unread"]),
         )
 
 
@@ -154,6 +158,7 @@ class Line:
     start: time | None
     until: time | None
     overdue: bool
+    unread: str | None = None  # the carrier whose newest message was not understood (P13)
 
     def to_dict(self) -> dict[str, Any]:
         def clock(value: time | None) -> str | None:
@@ -167,6 +172,7 @@ class Line:
             "from": clock(self.start),
             "until": clock(self.until),
             "overdue": self.overdue,
+            "unread": self.unread,
         }
 
 
@@ -180,6 +186,7 @@ def _with_report(record: Record, report: Report) -> Record:
         ahead=report.ahead,
         # One without a text keeps the one before.
         contents=report.contents or record.contents,
+        unread=record.unread if record.unread and report.sent < record.unread else None,
     )
     wrong = report.moved or report.status == NOT_DELIVERED
     if wrong:
@@ -223,6 +230,20 @@ def apply(records: dict[Key, Record], report: Report) -> None:
         )
     else:
         records[key] = replace(_with_report(record, report), left=None)
+
+
+def note(records: dict[Key, Record], found: Mention) -> None:
+    """A message about a parcel of the list that was not understood (P13): the list says so until
+    a later one is. It changes nothing else, and a parcel that is not in the list not at all."""
+    key = (found.carrier, found.number)
+    record = records.get(key)
+    if record is None or record.left is not None or record.status == DELIVERED:
+        return
+    if found.sent < record.last and not record.ahead:
+        return
+    # After one dated ahead every message that arrives later counts (P3).
+    at = record.last if found.ahead else found.sent
+    records[key] = replace(record, unread=max(at, record.unread or at))
 
 
 def _leaves(record: Record, today: date, forget_after: int, zone: tzinfo) -> bool:
@@ -322,8 +343,20 @@ def pairs(records: Mapping[Key, Record]) -> dict[Key, Key]:
     return found
 
 
+def _unread(record: Record, half: Record | None) -> str | None:
+    """Whose newest message about a line was not understood (P13)."""
+    if record.status == DELIVERED:
+        return None
+    if record.unread is not None:
+        return record.carrier
+    if half is not None and half.unread is not None and half.unread > record.last:
+        return half.carrier
+    return None
+
+
 def _line(record: Record, other: Record | None, today: date) -> Line:
     """One record, or a carrier's record with Amazon's half ``other``."""
+    unread = _unread(record, other)
     # Amazon's day and window say nothing once a later message of the carrier made them wrong.
     if (
         other is not None
@@ -343,7 +376,9 @@ def _line(record: Record, other: Record | None, today: date) -> Line:
     )
     if overdue or record.status == DELIVERED:
         start, until = None, None
-    return Line(record.carrier, record.status, days.day, days.day_latest, start, until, overdue)
+    return Line(
+        record.carrier, record.status, days.day, days.day_latest, start, until, overdue, unread
+    )
 
 
 _LAST_DAY: Final = date.max

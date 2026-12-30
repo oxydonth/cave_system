@@ -1461,6 +1461,7 @@ table, then this page.
 | out for delivery | in Zustellung |
 | delivered today | heute zugestellt |
 | no day known yet | noch kein Termin bekannt |
+| New message from {carrier}, please look at the mail. | Neue Nachricht von {carrier}, bitte in der Mail nachsehen. |
 | expected {date} | erwartet {date} |
 | No parcel is expected. | Kein Paket erwartet. |
 | Nothing is known about the parcels at the moment. | Zu den Paketen ist gerade nichts bekannt. |

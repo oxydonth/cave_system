@@ -569,7 +569,7 @@ def test_the_entitys_lines_never_hold_a_text() -> None:
     records = _records(_amazon_mail("Blue Lamp"), m.DPD_ANNOUNCED, _dhl())
     for line in lines(records, TODAY):
         assert set(line.to_dict()) == {
-            *("carrier", "status", "day", "day_latest", "from", "until", "overdue"),
+            *("carrier", "status", "day", "day_latest", "from", "until", "overdue", "unread"),
         }
     assert "Blue Lamp" not in repr(records)
     assert "Beispiel GmbH" not in repr(records)

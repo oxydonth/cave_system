@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any, Final, Protocol
 
-from .parser import Report, carrier_of, parse
+from .parser import Mention, Report, carrier_of, mention, parse
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -66,7 +66,7 @@ class Read:
     """The messages of one step that were not known, oldest first."""
 
     hashes: list[str]
-    reports: list[Report]
+    reports: list[Report | Mention]
     cut_short: bool = False  # the limit ended the step before a known message did
 
 
@@ -126,9 +126,10 @@ def _judge(
     now: datetime,
     zone: tzinfo,
     details: bool,
-) -> tuple[Report | None, str | None]:
-    """What a message says, by its text or by ``part``, its HTML one. Without a report by its text
-    the second value names the HTML part, if it has one."""
+) -> tuple[Report | Mention | None, str | None]:
+    """What a message says, by its text or by ``part``, its HTML one; only which parcel it is about
+    when its words fit no pattern (P13). Without a report by its text the second value names the
+    HTML part, if it has one."""
     sender = str(message.get("sender") or "")
     sent = _sent(message.get("date"))
     if carrier_of(sender) is None or sent is None or sent > now + AHEAD:
@@ -136,13 +137,13 @@ def _judge(
     subject = str(message.get("subject") or "")
     text = str(message.get("text") or "") if part is None else decode_part(part)
     report = parse(sender, subject, text, sent, zone, details=details, plain=part is None)
-    if report is None:
-        # The text part may be a stub; the content is then in the HTML one only (P1).
-        return None, _html_part(message) if part is None else None
-    if sent > now:
+    # The text part may be a stub; the content is then in the HTML one only (P1).
+    html = _html_part(message) if report is None and part is None else None
+    found = report or mention(sender, subject, text, sent)
+    if found is not None and sent > now:
         # Its days count from the written date; its place among the messages does not (P3).
-        report = replace(report, sent=now, ahead=True)
-    return report, None
+        found = replace(found, sent=now, ahead=True)
+    return found, html
 
 
 async def _answers(fetch: Fetch, number: int) -> bool:
@@ -191,7 +192,7 @@ async def read_new(
     """
     limit = FIRST_LIMIT if first_start else LATER_LIMIT
     least = 0 if previous is None else limit if count < previous else count - previous
-    found: list[tuple[str, Report | None]] = []
+    found: list[tuple[str, Report | Mention | None]] = []
     seen: set[str] = set()
     in_a_row = 0
     number = count
@@ -214,8 +215,9 @@ async def read_new(
                 report, html = await run(_judge, message, None, now, zone, details)
                 if html is not None:
                     part = await fetch_part(number, html)
-                    report, _ = await run(_judge, message, part, now, zone, details)
-                if report is None:
+                    by_part, _ = await run(_judge, message, part, now, zone, details)
+                    report = by_part or report
+                if not isinstance(report, Report):
                     _LOGGER.debug("A message was left alone")
                 found.append((key, report))
             seen.add(key)
