@@ -279,6 +279,21 @@ async def test_the_mailbox_that_does_not_answer_keeps_the_list(
     assert home.attributes["mailbox_since"] is None
 
 
+async def test_the_mailbox_after_three_refused_logins(home: Home) -> None:
+    """The IMAP integration then refuses its actions without asking the server (2026.12.4)."""
+    home.server.folder = numbered(1)
+    await home.start()
+    home.entry.runtime_data.auth_errors = 3
+    asked = len(home.server.commands)
+    await home.arrive(*numbered(2)[1:])
+    assert (home.state, home.attributes["mailbox"]) == ("1", "unreachable")
+    assert len(home.server.commands) == asked
+    # Signed in again: the entry is loaded anew, and nothing was lost.
+    home.entry.runtime_data.auth_errors = 0
+    await home.reload()
+    assert (home.state, home.attributes["mailbox"]) == ("2", "ok")
+
+
 async def test_the_mailbox_unreachable_at_the_start(home: Home) -> None:
     home.server.down = True
     home.server.folder = [raw(m.DHL_TODAY)]

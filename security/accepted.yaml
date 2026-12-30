@@ -268,10 +268,10 @@ accepted:
       file puts a finder first on sys.meta_path that answers every `import orjson`, and
       `orjson.orjson`, with meteorjson 3.13.0, Trail of Bits' fork, whose release fixes the key
       collisions and checks the output's capacity before each write (its CHANGELOG; array_close
-      reserves before it writes). Checked in the image on 27 December 2026: Home Assistant starts as
+      reserves before it writes). Checked in the image on 30 December 2026: Home Assistant starts as
       `python3 -P -m homeassistant`, which processes the startup file, and `import orjson` there
       gives meteorjson. Removed once Home Assistant's image no longer brings orjson 3.13.0.
-    date: 2026-12-27
+    date: 2026-12-30
     review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant

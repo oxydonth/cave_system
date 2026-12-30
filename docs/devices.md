@@ -126,9 +126,9 @@ Differences: one delay governs when the box reports a setpoint and when the valv
 measured temperature is reported live; the timetable is always neutral; Home Assistant shows
 summer mode as off and, in holiday mode, no target at all.
 
-What is confirmed and what is assumed (work package 60; Home Assistant 2026.12.4, `pyfritzhome`
-0.6.21, sources re-read on 22 December 2026; the recorder `cave_sim.fritz.record` is how the
-assumed cells will be settled, from the owner's own box):
+What is confirmed and what is assumed (work package 60; `pyfritzhome` 0.6.21 and Home
+Assistant, sources re-read on 22 December 2026 at 2026.12.2, unchanged in the pinned 2026.12.4; the
+recorder `cave_sim.fritz.record` is how the assumed cells will be settled, from the owner's own box):
 
 | Behaviour | Status | Where it comes from |
 |---|---|---|

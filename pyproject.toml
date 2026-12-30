@@ -21,10 +21,11 @@ dev = [
     "pytest-timeout",
     # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
     # same number (this one 2026.12.4). Bump together with the image tag in compose.yaml and the
-    # hassfest image in ci.yml. Its extras pin, exactly as Home Assistant does, the client libraries
-    # of the integrations the Shelly integration needs: `bluetooth` those of Bluetooth (habluetooth,
-    # bluetooth-adapters, -auto-recovery, -data-tools) and of USB (aiousbwatcher, serialx),
-    # `infrared` infrared-protocols. They move with the test library.
+    # hassfest image in ci.yml. It pins, exactly as Home Assistant does, the client libraries of the
+    # integrations the Shelly integration needs: those of Bluetooth by itself (habluetooth,
+    # bluetooth-adapters, -auto-recovery) and with its extra `bluetooth` (bluetooth-data-tools),
+    # which also brings those of USB (aiousbwatcher, serialx), and with its extra `infrared`
+    # infrared-protocols. They move with the test library.
     "pytest-homeassistant[bluetooth,infrared]==2026.12.4",
     "ruff",
     "mypy",
