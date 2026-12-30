@@ -1053,6 +1053,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "parcel_out": _("out for delivery", "in Zustellung"),
     "parcel_delivered_today": _("delivered today", "heute zugestellt"),
     "parcel_no_day": _("no day known yet", "noch kein Termin bekannt"),
+    "parcel_unread": _(
+        "New message from {carrier}, please look at the mail.",
+        "Neue Nachricht von {carrier}, bitte in der Mail nachsehen.",
+    ),
     "parcel_was_expected": _("expected {date}", "erwartet {date}"),
     "parcels_none": _("No parcel is expected.", "Kein Paket erwartet."),
     "parcels_unknown": _(

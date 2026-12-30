@@ -1,6 +1,7 @@
 """The list of parcels: one entry each, pairs, and leaving (concept section 19.3, P6 to P8)."""
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -18,11 +19,12 @@ from custom_components.cave_parcels.ledger import (
     line_id,
     lines,
     make_room,
+    note,
     pairs,
     sweep,
     waiting,
 )
-from custom_components.cave_parcels.parser import Report
+from custom_components.cave_parcels.parser import Mention, Report
 
 from .messages import ZONE
 
@@ -126,6 +128,93 @@ def test_a_day_that_passed_is_overdue_without_window() -> None:
     assert book.shown(0)[0].overdue is False
     (line,) = book.shown(1)
     assert (line.overdue, line.start, line.until, line.day) == (True, None, None, on(0))
+
+
+def unread(book: Book, today: int = 0) -> list[str | None]:
+    return [line.unread for line in book.shown(today)]
+
+
+def unknown(book: Book, hour: int, *numbers: str, carrier: str = "dhl") -> None:
+    note(book.records, Mention(carrier, frozenset(numbers or ("1",)), at(0, hour)))
+
+
+def test_a_message_not_understood_is_said_until_a_later_one_is() -> None:
+    book = Book()
+    book.add(report(day=0, start=time(9), until=time(12)))
+    before = book.shown(0)[0]
+    assert before.unread is None
+    unknown(book, 11)
+    assert book.shown(0)[0] == replace(before, unread="dhl")  # and nothing else
+    unknown(book, 9)  # an older one arrives later and takes nothing back
+    book.add(report(sent=at(0, 10)))
+    assert unread(book) == ["dhl"]
+    book.add(report(status="out_for_delivery", sent=at(0, 11)))  # of the same second
+    assert unread(book) == [None]
+
+
+def test_every_listed_parcel_a_message_names_is_marked() -> None:
+    book = Book()
+    book.add(report(number="1"), report(number="2"), report(number="3"))
+    unknown(book, 11, "1", "3", "999")
+    marked = {number for (_, number), record in book.records.items() if record.unread}
+    assert marked == {"1", "3"}
+    assert len(book.records) == 3
+
+
+def test_what_was_not_understood_counts_only_for_an_open_parcel_and_when_newer() -> None:
+    book = Book()
+    unknown(book, 9)
+    assert not book.records  # nobody knows what it is about
+    book.add(report(sent=at(0, 10)))
+    unknown(book, 9)
+    unknown(book, 11, carrier="hermes")
+    assert unread(book) == [None]
+    book.add(report(status="delivered", sent=at(0, 12)))
+    unknown(book, 13)
+    assert unread(book) == [None]
+    kept = book.records["dhl", "1"]
+    book.records["dhl", "1"] = replace(kept, left=on(0), status="announced")
+    unknown(book, 14)
+    assert book.records["dhl", "1"].unread is None
+
+
+def test_after_a_report_dated_ahead_one_not_understood_counts_whatever_its_date() -> None:
+    book = Book()
+    book.add(report(sent=at(0, 12), ahead=True))
+    unknown(book, 10)
+    assert unread(book) == ["dhl"]
+
+
+def test_a_delivery_ends_the_note_also_when_it_is_older() -> None:
+    book = Book()
+    book.add(report(sent=at(0, 9)))
+    unknown(book, 12)
+    book.add(report(status="delivered", sent=at(0, 11)))
+    assert unread(book) == [None]
+
+
+def test_amazons_half_is_named_only_when_the_carrier_said_nothing_since() -> None:
+    book = Book()
+    book.add(report("amazon", "A", sent=at(0, 8)))
+    book.add(report("dhl", "1", sent=at(0, 9), amazon=True))
+    unknown(book, 10, "A", carrier="amazon")
+    assert unread(book) == ["amazon"]
+    book.add(report("dhl", "1", sent=at(0, 11), amazon=True))
+    assert unread(book) == [None]
+    unknown(book, 12)
+    unknown(book, 13, "A", carrier="amazon")
+    assert unread(book) == ["dhl"]  # of both, the carrier's
+
+
+def test_a_note_survives_the_store_and_a_list_from_before_it_has_none() -> None:
+    book = Book()
+    book.add(report())
+    unknown(book, 11)
+    record = book.records["dhl", "1"]
+    stored = record.to_dict()
+    assert Record.from_dict(stored) == record
+    del stored["unread"]
+    assert Record.from_dict(stored) == replace(record, unread=None)
 
 
 def test_a_parcel_in_a_shop_since_yesterday_is_not_overdue() -> None:

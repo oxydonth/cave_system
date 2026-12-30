@@ -60,9 +60,11 @@ from .ledger import (
     finish,
     lines,
     make_room,
+    note,
     sweep,
     text_keys,
 )
+from .parser import Mention
 from .reader import HASHES_KEPT, Stuck, Unreachable, read_new
 from .schema import ConfigError, ParcelsConfig, load_file
 from .stored import async_load, read_part
@@ -491,6 +493,9 @@ class ParcelsRuntime:
         full = False
         today = self._today().date()
         for report in read.reports:
+            if isinstance(report, Mention):
+                note(records, report)
+                continue
             apply(records, report)
             if not make_room(records, today, self.config.forget_after, self._zone()):
                 full = True

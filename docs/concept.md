@@ -4601,7 +4601,7 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   When none can be fetched, the mailbox is unreachable.
   Judging a message twice changes nothing.
 - **P3 Known senders only.** Each carrier has a list of full sender addresses in the code.
-  A message of another sender, one that no pattern of its carrier fits, one without a readable date and one dated more than two days ahead is left alone; the log says so at debug level only, without sender, subject or text.
+  A message of another sender, one that no pattern of its carrier fits (but P13), one without a readable date and one dated more than two days ahead is left alone; the log says so at debug level only, without sender, subject or text.
   A message dated ahead of the time of reading takes that time as its place among the messages, and every message that arrives after it counts, whatever its date; its days still count from the written date.
   A sender can be forged and Home Assistant does not tell, so a parcel in the list is a hint and never the condition of anything but the TV's message (rule F15, section 23).
 - **P4 Only a fixed vocabulary leaves the parser.** Carrier and status come from lists in the code, days and times are parsed into dates and times.
@@ -4685,6 +4685,13 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   An unknown or outdated id changes nothing and is answered with an error.
   Stated limits: an Amazon order in two parcels is one entry, so both go; a wrong pair takes the other parcel's Amazon record along; a record that did not exist yet shows as a new line; nothing on the dashboard brings a parcel back.
 
+- **P13 A message not understood is said** (decided by the owner on 30 December 2026; a carrier changes its words without telling).
+  A message of a known sender that names the number of a parcel in the list, with or without the usual word before it, but whose words fit no pattern of its carrier, marks that parcel, and each one if it names several: the parcels' page says that there is a new message from the carrier and to look at the mail.
+  The mark holds the carrier's name and nothing of the message (P4), changes neither status, day nor how long the parcel stays (P8), and brings no parcel into the list.
+  It goes with the first message about the parcel that is understood and is not older, and with the delivery.
+  At a pair (P7) the carrier's mark counts first, Amazon's only when the carrier has said nothing since.
+  Stated limits: a message about something else than the delivery that names the number, such as an advertisement or an invoice, marks the parcel too; a forged one can do the same (P3), and no more than that; one dated ahead of its reading has the time of its reading, so that only what is dated later ends its mark.
+
 ### 19.4 Configuration and entities
 
 Parcels are optional: a home without their file has none of them, no entity, no card and no chip. This section is a contract, like sections 13.5 and 14.5.
@@ -4703,7 +4710,7 @@ Its keys:
 
 | Entity | What |
 |---|---|
-| `sensor.cave_parcels` | The number of parcels not delivered yet. Attributes: `parcels`, a list in the order of arrival (what waits in a shop first, what was delivered today last), each with `carrier` (`dhl`, `hermes`, `dpd`, `ups`, `amazon`), `status` (`announced`, `out_for_delivery`, `ready_for_pickup`, `not_delivered`, `delivered`), `day` and `day_latest` (dates, or none), `from` and `until` (`HH:MM`, or none) and `overdue`; `listed`, the list's length, by which the cards are shown; `mailbox` (`ok` or `unreachable`) and `mailbox_since` (since when it is unreachable, or none). `parcels` is not recorded. |
+| `sensor.cave_parcels` | The number of parcels not delivered yet. Attributes: `parcels`, a list in the order of arrival (what waits in a shop first, what was delivered today last), each with `carrier` (`dhl`, `hermes`, `dpd`, `ups`, `amazon`), `status` (`announced`, `out_for_delivery`, `ready_for_pickup`, `not_delivered`, `delivered`), `day` and `day_latest` (dates, or none), `from` and `until` (`HH:MM`, or none), `overdue` and `unread` (the carrier whose newest message was not understood, or none; P13); `listed`, the list's length, by which the cards are shown; `mailbox` (`ok` or `unreachable`) and `mailbox_since` (since when it is unreachable, or none). `parcels` is not recorded. |
 
 The action `cave_parcels.details`, open to every user, takes no field and only answers.
 To the login of a person of `details_for`: `{"allowed": true, "parcels": [...]}`, every parcel as in the list above with `id` (P12), `item` and `sender` (text or none), `pieces` and `more` (whole numbers or none) and `maybe`; the list comes whole, so that no text is matched to a line that has moved.
@@ -4723,7 +4730,7 @@ The next arrival is today's, else one out for delivery without a day, else what 
 On the generated dashboard a card on the start view under the same condition, which a tap opens in the same way, and a card on "More" that leads to the page.
 With `details_for` the page holds under the list the card `cave-parcels-card.js`: it asks when the page is opened and when `sensor.cave_parcels` changes, keeps the answer nowhere else, drops it when the page is left, and lists every parcel of it (one without a text under its carrier's name), each one not delivered with the button of P12; for everybody else, and after an error, it takes no room.
 It is on no other dashboard.
-The parcels' page is a subview, there only with `parcels.yaml`: one block per parcel with carrier, expected day and time window and status, what comes next first (today's with a window, today's without, "by" a day whose first day has come, out for delivery without a day, what waits in a shop, later days, no day known, not delivered, overdue, delivered today; the card and the chip name the first one still to come), a sentence when there is none, another when the parcels are not known (sensor missing or unavailable), and the note that the mailbox has been unreachable for more than a day.
+The parcels' page is a subview, there only with `parcels.yaml`: one block per parcel with carrier, expected day and time window and status, what comes next first (today's with a window, today's without, "by" a day whose first day has come, out for delivery without a day, what waits in a shop, later days, no day known, not delivered, overdue, delivered today; the card and the chip name the first one still to come), a sentence at a parcel with a message that was not understood (P13), one when there is no parcel, another when the parcels are not known (sensor missing or unavailable), and the note that the mailbox has been unreachable for more than a day.
 Its back arrow leads back to where it was opened, so it has no `back_path`.
 Without a known day the wall card's line says only that a parcel is on its way, the start view's that it is out for delivery or on its way.
 

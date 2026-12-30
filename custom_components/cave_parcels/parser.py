@@ -76,6 +76,16 @@ class Report:
     contents: Contents | None = field(default=None, repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class Mention:
+    """A message whose words fit no pattern of its carrier, and every number in it that may be a
+    parcel's (P13)."""
+
+    carrier: str
+    numbers: frozenset[str]
+    sent: datetime
+
+
 # --- Text --------------------------------------------------------------------------------------
 
 _MARKUP: Final = re.compile(
@@ -534,6 +544,15 @@ _NUMBERS: Final = {
     AMAZON: r"\b(\d{3}-\d{7}-\d{7})\b",
 }
 
+# The same numbers without the word before them, which a carrier may change as well. Only for a
+# ``Mention``: a number that is no listed parcel's does nothing there (P13).
+_BARE_NUMBERS: Final = {
+    **_NUMBERS,
+    "dhl": r"\b([A-Z]{0,4}\d{10,34})\b",
+    "hermes": r"\b([A-Z]{0,2}\d{13,20})\b",
+    "dpd": r"\b(\d{14})\b",
+}
+
 _FROM_AMAZON: Final = re.compile(
     r"\b(?:(?:Ihre|deine) Amazon(?:\.de)? Sendung|Sendung von Amazon"
     r"|Versender & Paketnummer: ?Amazon|From Amazon|Von Amazon)\b",
@@ -544,6 +563,16 @@ _FROM_AMAZON: Final = re.compile(
 def carrier_of(sender: str) -> str | None:
     """The carrier of a sender's full address, or ``None`` for a sender that is not read."""
     return SENDERS.get(sender.strip().lower())
+
+
+def mention(sender: str, subject: str, text: str, sent: datetime) -> Mention | None:
+    """Which parcels a message may be about that ``parse`` makes nothing of, or ``None`` (P13)."""
+    carrier = carrier_of(sender)
+    if carrier is None:
+        return None
+    said = f"{normalise(subject[:MAX_SUBJECT])} {normalise(text)}".upper()
+    numbers = frozenset(re.findall(_BARE_NUMBERS[carrier], said))
+    return Mention(carrier, numbers, sent) if numbers else None
 
 
 def parse(

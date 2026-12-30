@@ -99,6 +99,10 @@ After the first apply the integration reads at most the newest 30 messages of th
 - **The parcels' page:** a block per parcel with carrier, expected day and time window, and how it
   stands; what comes next stands first. The back arrow in its header leads back to where you came
   from, also to the wall dashboard.
+- **"New message from DHL, please look at the mail."** at a parcel on that page: the carrier wrote
+  something about it that the system does not know. Nothing else about the parcel changes, and the
+  line goes with the next message that is understood, or when the parcel leaves the list. If the
+  mail says that the parcel has arrived, tick it off (section 6).
 - **The entity** `sensor.cave_parcels`: the number of parcels not delivered yet; its attributes are
   in concept section 19.4.
 
@@ -190,8 +194,8 @@ do this; without the key nobody can.
   Amazon expected, one parcel can be two lines until the next message.
 - The list holds at most 100 parcels. A flood of forged messages can push parcels out of it; each comes back with its carrier's next message. A day more than 21 days ahead is not shown.
 - Public holidays are not known: a "1-2 Werktage" date can be a day early.
-- A wording a carrier changes is left alone, so the parcel is missing or has no day. Report it with
-  invented values only; a real message never goes into the repository.
+- A wording a carrier changes is not understood. The parcels' page says so at a parcel that is in
+  the list (section 5); one that is not yet there is missing. Report it with invented values only; a real message never goes into the repository.
 
 ## Still to be checked
 
