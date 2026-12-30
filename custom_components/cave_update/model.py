@@ -20,6 +20,7 @@ Pure Python without Home Assistant, so that every rule here is tested on its own
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -53,7 +54,13 @@ STAGE_PERCENT: Final = {
     "starting": 80,
     "rolling-back": 90,
 }
-"""The stages of a run, in order, with the rough percentage the entry shows (concept 4.6)."""
+"""The stages of a run, in order, with the rough percentage the entry shows when the run does not
+say how far it is (``Progress``; concept 4.6)."""
+PERCENT_MAX: Final = 99
+"""A run under way is never shown as finished."""
+STEADY: Final = 0.8
+"""The part of a step that the bar covers steadily in the step's usual time; it slows down
+towards the rest, so that it still moves in a step that takes longer."""
 WAITING: Final = "waiting"
 """The stage of an install request that waits to be taken or for the lock: 0 percent."""
 CHECKING: Final = "checking"
@@ -81,6 +88,25 @@ class FileProblem(Exception):
 
 # ---------------------------------------------------------------------------------- the files
 @dataclass(frozen=True)
+class Progress:
+    """The step a run is at: where the bar stands at its beginning and at its end, in percent,
+    when it began and how many seconds it usually takes."""
+
+    start: float
+    end: float
+    since: datetime
+    seconds: float
+
+    def percent(self, now: datetime) -> int:
+        """Where the bar stands ``now``: between the two, slower the longer the step takes."""
+        usual = max((now - self.since).total_seconds(), 0.0) / self.seconds
+        done = usual
+        if usual > STEADY:
+            done = 1 - (1 - STEADY) * math.exp(-(usual - STEADY) / (1 - STEADY))
+        return min(int(self.start + (self.end - self.start) * done), PERCENT_MAX)
+
+
+@dataclass(frozen=True)
 class Run:
     """An update run under way, as the server wrote it."""
 
@@ -88,6 +114,8 @@ class Run:
     id: str | None
     stage: str
     since: datetime
+    progress: Progress | None = None
+    """``None`` when the run does not say it: an earlier release's, or one that rolls back."""
 
 
 @dataclass(frozen=True)
@@ -152,6 +180,24 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _progress(value: object) -> Progress | None:
+    """The optional key ``progress`` of a run. One that is not as it should be counts as none:
+    the bar then shows the stage, and nothing else depends on it."""
+    if not isinstance(value, dict):
+        return None
+    numbers = [value.get(key) for key in ("from", "to", "seconds")]
+    if not all(type(number) in (int, float) for number in numbers):
+        return None
+    try:
+        start, end, seconds = (float(number) for number in numbers if number is not None)
+        since = _time(value.get("since"))
+    except ValueError, OverflowError:
+        return None
+    if not (0 <= start <= end <= 100 and 0 < seconds < math.inf):
+        return None
+    return Progress(start, end, since, seconds)
+
+
 def _run(value: object) -> Run | None:
     if value is None:
         return None
@@ -162,7 +208,8 @@ def _run(value: object) -> Run | None:
         raise ValueError("a run of an unknown kind or stage")
     if ident is not None and not (isinstance(ident, str) and HEX32.fullmatch(ident)):
         raise ValueError("a run whose id is not one")
-    return Run(str(kind), ident, str(stage), _time(value.get("since")))
+    since, progress = _time(value.get("since")), _progress(value.get("progress"))
+    return Run(str(kind), ident, str(stage), since, progress)
 
 
 RELEASE_KEYS: Final = (
@@ -495,9 +542,13 @@ def in_progress(files: Files, memory: Memory, now: datetime) -> bool:
 
 
 def percentage(files: Files, memory: Memory, now: datetime) -> int | None:
-    """A rough guide by stage while in progress; ``None`` otherwise."""
+    """A rough guide while in progress: how far the run says it is, or its stage; ``None``
+    otherwise."""
     if not in_progress(files, memory, now):
         return None
+    run = files.release.run if files.release is not None else None
+    if run is not None and run.progress is not None and run_active(files.release, now):
+        return run.progress.percent(now)
     return STAGE_PERCENT.get(stage(files, memory, now) or WAITING, 0)
 
 

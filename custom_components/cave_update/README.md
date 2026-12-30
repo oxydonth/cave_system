@@ -47,7 +47,7 @@ picture.
 | installed version | `installed` in the release file |
 | latest version | `latest`: what `cave update` would install now; the installed release when there is nothing newer |
 | in progress | `true` while a run is under way (`run` in the release file), an install the server accepted has not ended, or Install waits for the server to take its request; `false`, never `null`, otherwise. A check is not progress |
-| update percentage | a rough guide by stage: waiting for the lock 0, `checking` 10, `preparing` 30, `switching` 60, `starting` 80, `rolling-back` 90 |
+| update percentage | a rough guide: how far the run says it is (`run.progress`), moved on with the time its step usually takes, at most 99. When the run does not say it, by stage: waiting for the lock 0, `checking` 10, `preparing` 30, `switching` 60, `starting` 80, `rolling-back` 90 |
 | `stage` | the stage of the run; `waiting` for an install that waits; `checking` while a check is under way |
 | release summary | at most 255 characters, see below |
 | release notes | the subjects of the commits between the installed and the latest release, newest first, each after the release that brought it, from the release file, as plain text (cleaned, each at most 120 characters, the last one "…" when something is missing, every sign escaped: `shown.py`, concept section 6), under a first line that names the latest and the installed release and the sentence on what installing restarts (below); administrators only |
