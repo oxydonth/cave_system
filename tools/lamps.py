@@ -166,7 +166,7 @@ REPORT_SECONDS: Final = 5
 it toggles from that state and not from the one before."""
 CREATED_SECONDS: Final = 0.1
 """The first press of a button creates its event entity with that press as its first state, and
-Home Assistant's BTHome integration (2026.12.3, ``__init__.py`` and ``event.py``) then writes the
+Home Assistant's BTHome integration (2026.12.4, ``__init__.py`` and ``event.py``) then writes the
 same press to it once more, within the same call: a change of the entity's state a millisecond
 after its first, which ``event.received`` takes for a new event. A change written less than this
 long after the button's last one, of any kind, is that second write, not a press: no button

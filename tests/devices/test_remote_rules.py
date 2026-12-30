@@ -146,7 +146,7 @@ async def test_remote_never_acts_later(remote: RemoteRig, device: str, variant: 
                 hass.states.async_remove(button(number))
             await hass.async_block_till_done()
             # The history is loaded at Bluetooth's start: every advertisement heard so far is
-            # from before it (habluetooth's manager, as Home Assistant 2026.12.3 sets it).
+            # from before it (habluetooth's manager, as Home Assistant 2026.12.4 sets it).
             get_manager()._history_loaded_time = radio.clock
             await rig.call("automation", "reload")
             assert await hass.config_entries.async_setup(radio.entry.entry_id)

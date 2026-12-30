@@ -97,7 +97,7 @@ watches, but every start of the plug sends the two TEST messages.
   and `Script.GetCode` show them. Without the password everybody on the home network could read them, and change
   the script. With it, only the device's description stays open [API-AUTH].
 - **Home Assistant.** It has the plug's password, and when it connects to the plug it reads the first 5 kB of each
-  script, looking for events; it stores none of it (its Shelly integration's `utils.py`, 2026.12.3). So whoever holds a backup of
+  script, looking for events; it stores none of it (its Shelly integration's `utils.py`, 2026.12.4). So whoever holds a backup of
   the server can get to the topic.
 - **ntfy.sh** gets the topic, the home's public IP address, the time and the text: that a server has been silent for
   so many minutes, or is back. No name, no address, nothing of the home. An ntfy server of your own works too, at

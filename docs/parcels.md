@@ -214,5 +214,5 @@ A Hermes parcel left with a neighbour counts as delivered.
 | A repair notice about the IMAP entry's settings | Set search `ALL` and push off (section 3). |
 | A repair notice that the mailbox is no IMAP sensor | `mailbox` in `parcels.yaml` must be the IMAP entry's sensor. |
 | A repair notice that not every action of the mailbox is limited to administrators | Restart Home Assistant; the parcels are listed meanwhile. If it comes back, report it as [SECURITY.md](../SECURITY.md) says. |
-| "The mailbox has not been reachable for more than a day" | Check the IMAP entry under Settings → Devices & services (a changed password asks to sign in again). |
+| "The mailbox has not been reachable for more than a day" | Check the IMAP entry under Settings → Devices & services. After three refused logins Home Assistant stops trying and asks to sign in again there (a changed password); when the password is still right, reload the entry (⋮ → Reload), or restart Home Assistant. |
 | A parcel is missing | Look whether the message reached the mailbox with the carrier's own sender address (the filter). |

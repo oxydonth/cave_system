@@ -290,7 +290,7 @@ ALLOWED_CONDITION_OPTIONS: dict[str, frozenset[str]] = {
 }
 
 # The `name` of a card, row or badge is a text, or a name item (or a list of them) that the
-# frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.12.3
+# frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.12.4
 # (home-assistant-frontend 20261125.7, as 20261028.8 of 2026.11.3, `computeEntityNameDisplay`,
 # used by entity rows, tiles
 # and badges) knows the item types entity, device, parent_device, area, floor and text; `entity`
@@ -954,7 +954,7 @@ def _presence_badge(entity: str) -> Card:
     entity is at home (a `device_tracker` or `person` in any state but `not_home`), grey while it
     is away or has no state. `state_content: name` shows the name in place of the state, and
     `color: state` colours the icon from the entity's state, as the frontend does for
-    `stateActive` (read in the frontend of Home Assistant 2026.12.3, 20261125.7)."""
+    `stateActive` (read in the frontend of Home Assistant 2026.12.4, 20261125.7)."""
     return {
         "type": "entity",
         "entity": entity,

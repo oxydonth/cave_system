@@ -87,7 +87,7 @@ If a whole `.env` was shown, change every row whose name begins with `CAVE_`.
 
 ## End the login of a phone or tablet
 
-On another device, open `http://<server>:8123`. German names are in brackets (Home Assistant 2026.12.3).
+On another device, open `http://<server>:8123`. German names are in brackets (Home Assistant 2026.12.4).
 
 **Part 1: the sign-in.** Sign in as the person who used the lost device.
 

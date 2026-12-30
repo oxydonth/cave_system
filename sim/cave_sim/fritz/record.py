@@ -68,7 +68,7 @@ OTHER: Final = "@OTHER@"
 UNAVAILABLE_STATES: Final = ("unknown", "unavailable")
 
 # Role -> (domain, entity ID suffix after the device slug, how its state is made neutral).
-# The suffixes are those of Home Assistant 2026.12.3's English entity names for the integration
+# The suffixes are those of Home Assistant 2026.12.4's English entity names for the integration
 # (``fritzbox/strings.json``); a home in another language, or a renamed entity, names the entity
 # with ``--entity ROLE=ENTITY_ID``.
 ROLES: Final[dict[str, tuple[str, str, str]]] = {
