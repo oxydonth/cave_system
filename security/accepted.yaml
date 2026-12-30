@@ -330,12 +330,12 @@ accepted:
       OpenSSL 3.5.9-r0 (libcrypto3, libssl3). OpenSSL's advisory of 22 December 2026 rates it low;
       the fix comes with 3.5.11, planned for 26 January 2027. A crafted certificate chain costs up
       to a minute of CPU time, but only in a program whose verify callback accepts every error;
-      nothing is disclosed and the chain is still refused. Read on 30 December 2026: Python 3.14's
-      own callback (_ssl_verify_callback in Modules/_ssl.c) passes OpenSSL's verdict on or
-      refuses, never the other way round; curl 8.23.0 and FFmpeg 8.1.3 set no callback. In the
-      image's Python packages only alarmdecoder and urllib3's pyOpenSSL adapter set one, on
-      pyOpenSSL, which brings an OpenSSL of its own; the system sets up neither. It runs none of
-      the image's other programs that use this OpenSSL for TLS (apk, BIND's tools, Kerberos,
+      nothing is disclosed and the chain is still refused. Read on 30 December 2026: Python
+      3.14.10's own callback (_ssl_verify_callback in Modules/_ssl.c) passes OpenSSL's verdict on
+      or refuses, never the other way round; curl 8.23.0 and FFmpeg 8.1.3 set no callback. In the
+      image's Python packages only alarmdecoder and urllib3's pyOpenSSL adapter set one, and both
+      only pass the verdict on; the system sets up neither. It runs none of the image's other
+      programs that use this OpenSSL for TLS (apk, BIND's tools, BusyBox's ssl_client, Kerberos,
       MariaDB's client, nmap, socat). Removed once Home Assistant's image brings OpenSSL 3.5.11 or
       newer.
     date: 2026-12-30
@@ -549,10 +549,14 @@ accepted:
       (src/crypto/crypto_tls.cc), and Alpine's nodejs uses this OpenSSL. Zigbee2MQTT opens TLS
       connections only as a client, to fetch the index and files of Zigbee firmware
       (zigbee-herdsman, controller/helpers/ota.js; read on 30 December 2026); its frontend is
-      plain HTTP and the broker plain MQTT. So only somebody who answers in place of the
-      firmware's server could stall Zigbee2MQTT for a minute at a time; heating runs in Home
-      Assistant and does not wait for it. The service runs only with the profile zigbee. Removed
-      with a newer image that brings OpenSSL 3.5.11 or newer.
+      plain HTTP and the broker plain MQTT. So only somebody who answers in place of a firmware
+      server, or a trusted login that names another one in an update request, could stall
+      Zigbee2MQTT, for about a minute per connection, longer on a slow server; the automatic check
+      runs at most once a day per device. Meanwhile commands to Zigbee thermostats and readings
+      from Zigbee devices wait; the thermostats go on regulating to their last target by
+      themselves, and nothing is disclosed or changed. OpenSSL has no release with the fix yet.
+      The service runs only with the profile zigbee. Removed with a newer image that brings
+      OpenSSL 3.5.11 or newer.
     date: 2026-12-30
     review: 2027-02-08
   - scanner: grype
