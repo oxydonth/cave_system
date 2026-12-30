@@ -18,6 +18,7 @@ SENT = datetime(2026, 4, 13, 9, 30, tzinfo=ZONE)
 
 DHL = "paketankuendigung@dhl.de"
 DHL_DONE = "zustellung@dhl.de"
+DHL_LIVE = "livetracking@dhl.de"
 HERMES = "noreply@paketankuendigung.myhermes.de"
 DPD = "noreply@service.dpd.de"
 UPS = "pkginfo@ups.com"
@@ -89,6 +90,19 @@ DHL_DELIVERED = Mail(
     DHL_DONE,
     "Ihre Amazon Sendung liegt am gewünschten Ablageort",
     _LANGUAGES + "Ihre Sendung liegt am Ablageort." + _dhl_tail(),
+)
+DHL_LETTERBOX = Mail(
+    DHL_DONE,
+    "Ihre Beispielshop Sendung wurde im Briefkasten zugestellt",
+    _LANGUAGES + "Ihre *Beispielshop *Sendung ist angekommen.\n"
+    "Wir haben sie in Ihrem *Briefkasten *zugestellt." + _dhl_tail(),
+)
+DHL_TRACKED = Mail(
+    DHL_LIVE,
+    "Ihre Beispielshop Sendung kommt heute - Jetzt Live verfolgen...",
+    _LANGUAGES + '<p style="color:#1a1a1a;">Ihre Beispielshop Sendung wird Ihnen <br><strong>'
+    "heute zwischen 14:10 - 15:40 Uhr</strong><br> durch Ihre Brief- und Paketzustellkraft "
+    "zugestellt.</p>" + _dhl_tail(),
 )
 
 HERMES_ANNOUNCED = Mail(

@@ -29,7 +29,7 @@ are forwarded is your setting; these are the senders that are read:
 
 | Carrier | Sender addresses |
 |---|---|
-| DHL | `paketankuendigung@dhl.de`, `zustellung@dhl.de` |
+| DHL | `paketankuendigung@dhl.de`, `zustellung@dhl.de`, `livetracking@dhl.de` |
 | Hermes | `noreply@paketankuendigung.myhermes.de` |
 | DPD | `noreply@service.dpd.de` |
 | UPS | `pkginfo@ups.com`, `mcinfo@ups.com` |

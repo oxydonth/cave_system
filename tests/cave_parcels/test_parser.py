@@ -37,6 +37,8 @@ def told(mail: m.Mail) -> tuple[object, ...]:
         (m.DHL_ANNOUNCED, ("dhl", "announced", TOMORROW, None, None, None)),
         (m.DHL_TODAY, ("dhl", "out_for_delivery", TODAY, None, None, None)),
         (m.DHL_DELIVERED, ("dhl", "delivered", None, None, None, None)),
+        (m.DHL_LETTERBOX, ("dhl", "delivered", None, None, None, None)),
+        (m.DHL_TRACKED, ("dhl", "out_for_delivery", TODAY, None, time(14, 10), time(15, 40))),
         (m.HERMES_ANNOUNCED, ("hermes", "announced", TOMORROW, None, None, None)),
         (m.HERMES_TODAY, ("hermes", "out_for_delivery", TODAY, None, time(14), time(16))),
         (m.HERMES_READY, ("hermes", "ready_for_pickup", None, None, None, None)),
@@ -527,6 +529,33 @@ def test_figures_of_dpd_win_over_the_next_attempt() -> None:
 
 def test_a_late_delivery_is_no_delay() -> None:
     assert read(m.DHL_LATER.changed("verspätet sich", "wurde verspätet zugestellt")) is None
+
+
+@pytest.mark.parametrize(
+    ("words", "status"),
+    [
+        ("wurde zugestellt", "delivered"),
+        ("ist zugestellt", "delivered"),
+        ("wurde bei Ihrem Nachbarn zugestellt", "delivered"),
+        ("wurde an der Haustür zugestellt", "delivered"),
+        ("wurde nicht zugestellt", "not_delivered"),
+        ("wurde nicht im Briefkasten zugestellt", "not_delivered"),
+        ("wurde im Briefkasten nicht zugestellt", "not_delivered"),
+        ("wurde an eine Filiale zugestellt", None),  # still to be fetched there
+        ("wurde an Ihre Wunschfiliale zugestellt", None),
+        ("wurde in der Packstation 101 zugestellt", None),
+        ("wurde in einem DHL Paketshop zugestellt", None),
+        ("wird im Briefkasten zugestellt", None),  # not yet
+    ],
+)
+def test_where_dhl_left_a_parcel(words: str, status: str | None) -> None:
+    report = read(m.DHL_LETTERBOX.changed("wurde im Briefkasten zugestellt", words))
+    assert (report.status if report else None) == status
+
+
+def test_a_window_of_dhl_that_cannot_be_is_none() -> None:
+    mail = m.DHL_TRACKED.changed("14:10 - 15:40", "15:40 - 14:10")
+    assert told(mail)[1:] == ("out_for_delivery", TODAY, None, None, None)
 
 
 def test_a_rescheduled_parcel_in_a_footer_of_ups_is_no_delay() -> None:

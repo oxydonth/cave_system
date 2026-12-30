@@ -37,6 +37,7 @@ CARRIERS: Final = ("dhl", "hermes", "dpd", "ups", AMAZON)
 SENDERS: Final = {
     "paketankuendigung@dhl.de": "dhl",
     "zustellung@dhl.de": "dhl",
+    "livetracking@dhl.de": "dhl",
     "noreply@paketankuendigung.myhermes.de": "hermes",
     "noreply@service.dpd.de": "dpd",
     "pkginfo@ups.com": "ups",
@@ -266,13 +267,24 @@ def _first_status(subject: str, rules: Iterable[tuple[str, str]]) -> str | None:
 _MOVED: Final = r"verschoben|verschiebt|verzögert|verzögerung|verspätet sich|delayed|rescheduled"
 
 
+# Where DHL left a parcel, as its subject names it: "im Briefkasten ", "bei Ihrem Nachbarn ". A
+# branch or a Packstation is no such place: the parcel still has to be fetched there.
+_DHL_PLACE: Final = (
+    r"(?:im|in|am|an|bei|beim|vor|hinter)"
+    r"(?: (?!nicht\b|\w*(?:filiale|station|shop|agentur)\b)\w+){1,4} "
+)
+
+
 def _dhl(subject: str, text: str, sent: date) -> _Found | None:
     status = _first_status(
         subject,
         (
-            (r"nicht zugestellt", NOT_DELIVERED),
+            (rf"nicht (?:{_DHL_PLACE})?zugestellt", NOT_DELIVERED),
             (r"zur Abholung bereit|liegt zur Abholung", READY_FOR_PICKUP),
-            (r"liegt am gewünschten Ablageort|wurde zugestellt|ist zugestellt", DELIVERED),
+            (
+                rf"liegt am gewünschten Ablageort|(?:wurde|ist) (?:{_DHL_PLACE})?zugestellt",
+                DELIVERED,
+            ),
             (r"kommt heute|wird gleich zugestellt", OUT_FOR_DELIVERY),
             (r"ist unterwegs|in eine Filiale|verspätet sich", ANNOUNCED),
         ),
@@ -284,7 +296,9 @@ def _dhl(subject: str, text: str, sent: date) -> _Found | None:
     if status is None:
         return None
     if status == OUT_FOR_DELIVERY:
-        return _Found(status, day=sent)
+        window = re.search(rf"\bheute zwischen {_CLOCK} ?(?:-|und) ?{_CLOCK} Uhr", text, re.I)
+        start, until = _full_clock(window, text) if window else (None, None)
+        return _Found(status, day=sent, start=start, until=until)
     if status != ANNOUNCED:
         return _Found(status)
     written = rf"({_WEEKDAY}),? de[nr] (\d{{1,2}})\.(\d{{1,2}})\.(\d{{4}})?"
