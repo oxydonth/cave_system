@@ -44,13 +44,14 @@ that a run after a kill or a power cut (``cave update --recover``, which systemd
 after the update service stops) finishes the job: an update interrupted before the snapshot was
 complete starts the previous release again; one interrupted later is rolled back.
 
-Every run that holds the lock also writes the release file for Home Assistant (concept section
-4.6, ``_update_button``): when it starts, at each stage (``checking``, ``preparing``,
-``switching``, ``starting``, ``rolling-back``) and at its end. A write that fails is a warning and
-changes nothing else. Run as root, every run first puts the two directories of section 4.6 right,
-renews the release check's timer when it is still an earlier release's and no switch or restore is
-left to finish (``--recover`` after the update that brings the new one included), and says, once
-per installed release, when the Install button is not set up.
+Every run that holds the lock also writes the release file for Home Assistant (concept section 4.6,
+``_update_button``): when it starts, at each stage (``checking``, ``preparing``, ``switching``,
+``starting``, ``rolling-back``), at each step of ``preparing``, with how far it is
+(``_update_progress``), and at its end. A write that fails is a warning and changes nothing else.
+Run as root, every run first puts the two directories of section 4.6 right, renews the release
+check's timer when it is still an earlier release's and no switch or restore is left to finish
+(``--recover`` after the update that brings the new one included), and says, once per installed
+release, when the Install button is not set up.
 
 Two modes serve Home Assistant:
 
@@ -124,6 +125,7 @@ from . import _update_button as button
 from . import _update_dashboard as dashboard
 from . import _update_plan as planning
 from . import _update_precheck as precheck
+from . import _update_progress as progress
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -1004,6 +1006,8 @@ class _Update:
         self.offered: button.Offer | None = None
         self.stage: str | None = None
         self.since = ctx.wall()
+        self.span: progress.Span | None = None
+        """The step's part of the bar in Home Assistant (``_update_progress``)."""
         # How it ended, for the last request: the outcome and message of ``conclude``, whether
         # the requested release was compared with the choice, and whether the switch began.
         self.outcome: str | None = None
@@ -1034,14 +1038,18 @@ class _Update:
         """An earlier switch whose way back put everything back but cannot start the stack: in
         flight until this run replaces it by a switch of its own."""
 
-    def tell(self, stage: str | None) -> None:
+    def tell(self, stage: str | None, seconds: float | None = None, left: float = 0.0) -> None:
         """Write the release file: this run at ``stage``, or with ``None`` its end. While an update
         is in flight, ``installed`` is the release it started from, never a half-switched
-        checkout. A failure is a warning and changes nothing else."""
+        checkout. A failure is a warning and changes nothing else.
+
+        ``seconds`` is how long the step that begins now usually takes and ``left`` what comes
+        after it, for the bar; without ``seconds`` the bar shows the stage alone."""
         ctx = self.ctx
         now = ctx.wall()
         if stage != self.stage:
             self.stage, self.since = stage, now
+        self.span = None if seconds is None else progress.step(self.span, seconds, left, now)
         try:
             if stage is None or self.offered is None:
                 switch = self.record.switch
@@ -1057,6 +1065,7 @@ class _Update:
                     "id": self.request_id,
                     "stage": stage,
                     "since": button.iso(self.since),
+                    "progress": None if self.span is None else self.span.as_json(button.iso(now)),
                 }
             )
             document = button.release_document(
@@ -1071,12 +1080,41 @@ class _Update:
         except (CaveError, OSError) as error:
             ctx.warn(f"The release file for Home Assistant was not written: {error}.")
 
+    def restarts_home_assistant(self, tag: str) -> bool:
+        """Whether the switch to ``tag`` stops Home Assistant, for the bar only: as the plan says,
+        before there is one as the release's files foretell it, and yes when nothing does."""
+        if self.plan is not None:
+            return self.plan.whole or HOME_ASSISTANT in self.plan.restart
+        if self.back is not None or not self.before.heating:
+            return True
+        offered = self.offered
+        if offered is None or offered.latest != tag or offered.restarts is None:
+            return True
+        return HOME_ASSISTANT in offered.restarts
+
+    def ahead(self, tag: str, checks: bool = True) -> float:
+        """The usual seconds of what follows the pull: the checks, unless they are done or left
+        out, and the switch."""
+        left = sum(progress.switching(self.restarts_home_assistant(tag)))
+        if checks and self.back != "snapshot":
+            left += progress.CONFIG + progress.HEATING
+            left += progress.validators(row.component for row in self.applied_rows())
+        return left
+
+    def applied_rows(self) -> list[integrations.Integration]:
+        """The optional files this home has, in the order they are validated."""
+        return [row for row in integrations.ROWS if row.applied(self.ctx.paths).is_file()]
+
     # ---------------------------------------------------------------------------- the run
     def run(self) -> int:
         ctx, args, record = self.ctx, self.args, self.record
         if record.problem:
             ctx.warn(record.problem)
-        self.tell("checking")
+        self.tell(
+            "checking",
+            progress.FETCH,
+            progress.EXPORT + progress.PULL_NOTHING + sum(progress.switching(True)),
+        )
         if state.complete_undo(ctx):
             # A `restore --undo` was cut off after it had put the state from before back; the
             # update it had superseded (if any) is in flight again and is finished below.
@@ -1271,7 +1309,7 @@ class _Update:
     # ---------------------------------------------------------------- before anything is touched
     def install(self, tag: str) -> int:
         ctx = self.ctx
-        self.tell("preparing")
+        self.tell("preparing", progress.EXPORT, progress.PULL_NOTHING + self.ahead(tag))
         try:
             to_commit = self.git_value("rev-parse", "--verify", f"{tag}^{{commit}}")
             from_commit = self.git_value("rev-parse", "--verify", "HEAD")
@@ -1385,7 +1423,7 @@ class _Update:
             problems = join(self.before.problems, "; ")
             return self.no_way_back(msg("back.no_docker", problems=problems))
         self.back, self.put_back = choice, snapshot if choice == "snapshot" else None
-        self.tell("preparing")
+        self.tell("preparing", progress.EXPORT, progress.PULL_NOTHING + self.ahead(tag))
         refused = self.not_movable(tag)
         if refused is not None:
             return refused
@@ -1608,7 +1646,9 @@ class _Update:
         if refused is not None:
             return refused
         pulled = None
-        if self.back is None or not planning.images_here(release_ctx, release_dir):
+        here = planning.images_here(release_ctx, release_dir)
+        self.tell("preparing", progress.PULL_NOTHING if here else progress.PULL, self.ahead(tag))
+        if self.back is None or not here:
             ctx.say(f"Pulling the images of {tag} ...")
             pulled = pull(release_ctx, f"the images of {tag}", budget=PULL_TIMEOUT)
         if pulled is not None and not pulled.ok:
@@ -1737,6 +1777,10 @@ class _Update:
             failure = self.check_recorder(tag, release_ctx)
             if failure is not None:
                 return failure
+        rows = self.applied_rows()
+        switch = self.ahead(tag, checks=False)
+        left = progress.validators(row.component for row in rows) + switch
+        self.tell("preparing", progress.CONFIG, progress.HEATING + left)
         ctx.say(f"Checking the Home Assistant configuration with {tag}, on a copy of the state ...")
         try:
             checked = self.check_config(release_ctx)
@@ -1749,6 +1793,7 @@ class _Update:
         if not checked.ok:
             return self.check_failed(tag, checked, msg("check.rejects_config"), "check_config")
 
+        self.tell("preparing", progress.HEATING, left)
         ctx.say(f"Validating the applied heating.yaml with {tag} ...")
         if not ctx.paths.heating_applied.is_file():
             return self.not_updated(
@@ -1765,9 +1810,9 @@ class _Update:
                 "validator",
                 messages,
             )
-        for row in integrations.ROWS:
-            if not row.applied(ctx.paths).is_file():
-                continue
+        for number, row in enumerate(rows, 1):
+            left = progress.validators(later.component for later in rows[number:]) + switch
+            self.tell("preparing", progress.validator(row.component), left)
             ctx.say(f"Validating the applied {row.name} with {tag} ...")
             validated, messages = row.validation_result(release_ctx)
             if not validated.ok and self.decides_nothing(row.component):
@@ -1977,7 +2022,8 @@ class _Update:
         the others keep running; or none, and then nothing is stopped and no snapshot is taken:
         the switch is the checkout, which changes nothing that runs."""
         ctx, tag = self.ctx, switch.to_release
-        self.tell("switching")
+        stopping, waiting = progress.switching(self.restarts_home_assistant(tag))
+        self.tell("switching", stopping, waiting)
         restarts = switch.restarts
         if restarts is not None and not restarts:
             ctx.say(
@@ -2042,7 +2088,7 @@ class _Update:
             self.tell_not_started(not_started)
             if not started.ok:
                 return msg("reason.start_failed", release=tag, cause=_tail(started))
-        self.tell("starting")
+        self.tell("starting", waiting)
         ctx.say("Waiting until healthy ...")
         health = wait_healthy(
             ctx,

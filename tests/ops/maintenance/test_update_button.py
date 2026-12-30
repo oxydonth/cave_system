@@ -3,6 +3,7 @@ of ``cave update``, the release check (``--check``) and the request service (``-
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import pytest
 
 from cave_ops.commands import _server, update
 from cave_ops.commands import _update_button as button
+from cave_ops.commands import _update_progress as progress
 from cave_ops.commands import _update_state as state
 from cave_ops.lock import CHECK_NAME, CHECK_WAIT, Lock, held_by
 
@@ -49,7 +51,14 @@ def put_request(server, when=None, **changes):
 
 
 def stages(written):
-    return [document["run"]["stage"] if document["run"] else None for document in written]
+    """The stages in order; a stage is written again at each of its steps."""
+    each = [document["run"]["stage"] if document["run"] else None for document in written]
+    return [stage for stage, _ in itertools.groupby(each)]
+
+
+def spans(written):
+    """``run.progress`` of every write of a run."""
+    return [document["run"]["progress"] for document in written if document["run"]]
 
 
 @pytest.fixture
@@ -91,7 +100,8 @@ def test_every_stage_of_an_update_and_its_end_is_written(server, run_cave, writt
     assert stages(written) == ["checking", "preparing", "switching", "starting", None]
     assert {document["run"]["kind"] for document in written if document["run"]} == {"manual"}
     # While the update is in flight, the release it started from; at its end, the new one.
-    assert [document["installed"] for document in written] == [FIRST] * 4 + [NEW]
+    assert {document["installed"] for document in written[:-1]} == {FIRST}
+    assert written[-1]["installed"] == NEW
     assert written[1]["latest"] == NEW
     end = written[-1]
     assert (end["format"], end["latest"], end["run"], end["failed"]) == (1, NEW, None, [])
@@ -100,6 +110,44 @@ def test_every_stage_of_an_update_and_its_end_is_written(server, run_cave, writt
     assert end["auto_update"] is True
     assert status_file(server) == end
     assert not [message for message in notifications() if "Install button" in message]
+
+
+def test_the_bar_moves_at_every_step_and_reaches_the_end_only_there(server, run_cave, written):
+    """The owner, 30 December 2026: the bar stood at 30 percent for the whole preparation."""
+    server.release(NEW)
+
+    assert run_cave("update").code == 0
+
+    found = spans(written)
+    assert found[0]["from"] == 0
+    for before, after in itertools.pairwise(found):
+        assert before["from"] < before["to"] == after["from"]
+    assert found[-1]["to"] == 100
+    preparing = [
+        document["run"]["progress"]
+        for document in written
+        if document["run"] and document["run"]["stage"] == "preparing"
+    ]
+    # The export, the pull, the configuration check and the heating's validator at least.
+    assert len(preparing) >= 4
+    assert max(span["to"] - span["from"] for span in preparing) < 50
+
+
+def test_an_image_to_fetch_gets_its_time_on_the_bar(server, run_cave, written, monkeypatch):
+    server.release(NEW)
+    monkeypatch.setattr(update.planning, "images_here", lambda *_: False)
+    assert run_cave("update").code == 0
+    fetched = max(spans(written), key=lambda span: span["seconds"])
+    assert fetched["seconds"] == progress.PULL
+    assert fetched["to"] - fetched["from"] > 25
+
+
+def test_a_way_back_by_itself_says_no_progress_but_its_stage(server, run_cave, ctx, written):
+    server.release(NEW)
+    in_flight(ctx, server, state.BEFORE_SWITCH)
+    run_cave("update", "--recover")
+    by_stage = {d["run"]["stage"]: d["run"]["progress"] for d in written if d["run"]}
+    assert by_stage["rolling-back"] is None
 
 
 def test_the_directories_keep_their_inodes_over_a_rollback(server, run_cave, ctx):

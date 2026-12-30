@@ -268,6 +268,59 @@ def test_a_run_shows_its_stage_and_percentage(stage: str, percent: int) -> None:
     assert model.percentage(files, memory, NOW) == percent
 
 
+def moving(**changes: Any) -> dict[str, Any]:
+    """A run at ``preparing`` whose step takes the bar from 20 to 60 in about 100 seconds."""
+    progress = {"from": 20, "to": 60.0, "since": NOW.isoformat(), "seconds": 100} | changes
+    return {**run("preparing", NOW - timedelta(minutes=1)), "progress": progress}
+
+
+@pytest.mark.parametrize(
+    ("seconds", "percent"), [(-5, 20), (0, 20), (25, 30), (50, 40), (80, 52), (100, 57), (4000, 60)]
+)
+def test_the_bar_moves_with_the_time_and_never_past_the_end_of_the_step(
+    seconds: int, percent: int
+) -> None:
+    files = model.Files(release(run=moving()))
+    assert model.percentage(files, model.Memory(), NOW + timedelta(seconds=seconds)) == percent
+
+
+def test_the_bar_still_moves_in_a_step_that_takes_longer_and_never_goes_back() -> None:
+    files = model.Files(release(run=moving()))
+    shown = [
+        model.percentage(files, model.Memory(), NOW + timedelta(seconds=at)) or 0
+        for at in range(0, 300, 5)
+    ]
+    assert shown == sorted(shown)
+    assert shown[80 // 5] < shown[100 // 5] < shown[140 // 5]
+
+
+def test_a_run_under_way_is_never_shown_as_finished() -> None:
+    files = model.Files(release(run=moving(**{"from": 100, "to": 100})))
+    assert model.percentage(files, model.Memory(), NOW) == 99
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"from": None},
+        {"from": True},
+        {"from": -1},
+        {"from": 61},
+        {"to": 101},
+        {"to": "60"},
+        {"to": float("nan")},
+        {"seconds": 0},
+        {"seconds": float("inf")},
+        {"seconds": 10**400},
+        {"since": "yesterday"},
+        {"since": None},
+    ],
+)
+def test_a_progress_that_is_none_leaves_the_stage_and_the_entry(changes: dict[str, Any]) -> None:
+    files = model.Files(release(run=moving(**changes)))
+    assert model.percentage(files, model.Memory(), NOW) == 30
+
+
 def test_an_install_that_waits_for_the_lock_is_in_progress_at_zero() -> None:
     files = model.Files(release(), last=last(outcome="accepted", waiting="a backup"))
     memory = model.Memory()
