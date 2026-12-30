@@ -29,7 +29,7 @@ are forwarded is your setting; these are the senders that are read:
 
 | Carrier | Sender addresses |
 |---|---|
-| DHL | `paketankuendigung@dhl.de`, `zustellung@dhl.de` |
+| DHL | `paketankuendigung@dhl.de`, `zustellung@dhl.de`, `livetracking@dhl.de` |
 | Hermes | `noreply@paketankuendigung.myhermes.de` |
 | DPD | `noreply@service.dpd.de` |
 | UPS | `pkginfo@ups.com`, `mcinfo@ups.com` |
@@ -104,7 +104,7 @@ After the first apply the integration reads at most the newest 30 messages of th
 
 | Carrier | Number | Day | Time window |
 |---|---|---|---|
-| DHL | yes | a weekday and a day, or "heute" | none seen |
+| DHL | yes | a weekday and a day, or "heute" | on the day, from the live tracking message |
 | Hermes | yes | a full date | on the day |
 | DPD | yes | "1-2 Werktage" (shown as "bis") or "am nächsten Werktag", then "heute" | on the day |
 | UPS | yes | a full date | sometimes a window or a latest time |

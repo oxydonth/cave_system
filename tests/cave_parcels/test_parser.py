@@ -37,6 +37,8 @@ def told(mail: m.Mail) -> tuple[object, ...]:
         (m.DHL_ANNOUNCED, ("dhl", "announced", TOMORROW, None, None, None)),
         (m.DHL_TODAY, ("dhl", "out_for_delivery", TODAY, None, None, None)),
         (m.DHL_DELIVERED, ("dhl", "delivered", None, None, None, None)),
+        (m.DHL_LETTERBOX, ("dhl", "delivered", None, None, None, None)),
+        (m.DHL_TRACKED, ("dhl", "out_for_delivery", TODAY, None, time(14, 10), time(15, 40))),
         (m.HERMES_ANNOUNCED, ("hermes", "announced", TOMORROW, None, None, None)),
         (m.HERMES_TODAY, ("hermes", "out_for_delivery", TODAY, None, time(14), time(16))),
         (m.HERMES_READY, ("hermes", "ready_for_pickup", None, None, None, None)),
@@ -527,6 +529,68 @@ def test_figures_of_dpd_win_over_the_next_attempt() -> None:
 
 def test_a_late_delivery_is_no_delay() -> None:
     assert read(m.DHL_LATER.changed("verspätet sich", "wurde verspätet zugestellt")) is None
+
+
+@pytest.mark.parametrize(
+    ("words", "status"),
+    [
+        ("wurde zugestellt", "delivered"),
+        ("ist zugestellt", "delivered"),
+        ("wurde in Ihrem Briefkasten zugestellt", "delivered"),
+        ("wurde in Ihren Briefkasten zugestellt", "delivered"),
+        ("wurde bei Ihrem Nachbarn zugestellt", "delivered"),
+        ("wurde bei einem Nachbarn zugestellt", "delivered"),
+        ("wurde an Ihren Nachbarn zugestellt", "delivered"),
+        ("wurde an einen Nachbarn zugestellt", "delivered"),
+        ("wurde an der Haustür zugestellt", "delivered"),
+        ("wurde vor Ihrer Wohnungstür zugestellt", "delivered"),
+        ("wurde am Ablageort zugestellt", "delivered"),
+        ("wurde am gewünschten Ablageort zugestellt", "delivered"),
+        ("ist im Briefkasten zugestellt", "delivered"),
+        ("wurde nicht zugestellt", "not_delivered"),
+        ("wurde nicht im Briefkasten zugestellt", "not_delivered"),
+        ("wurde im Briefkasten nicht zugestellt", "not_delivered"),
+        # Not there yet.
+        ("wird im Briefkasten zugestellt", None),
+        ("ist in Kürze zugestellt", None),
+        ("ist im Laufe des Tages zugestellt", None),
+        ("wurde an DHL übergeben und wird zugestellt", None),
+        ("wurde im Paketzentrum bearbeitet und wird zugestellt", None),
+        ("ist in Zustellung und wird gleich zugestellt", "out_for_delivery"),
+        ("ist im Zustellfahrzeug und wird gleich zugestellt", "out_for_delivery"),
+        # Still to be fetched, or not here at all.
+        ("wurde an eine Filiale zugestellt", None),
+        ("wurde in einer unserer Filialen zugestellt", None),
+        ("wurde in der Packstation 101 zugestellt", None),
+        ("wurde an einen Abholpunkt zugestellt", None),
+        ("wurde an den Absender zugestellt", None),
+        ("wurde bei keinem Nachbarn zugestellt", None),
+    ],
+)
+def test_where_dhl_left_a_parcel(words: str, status: str | None) -> None:
+    report = read(m.DHL_LETTERBOX.changed("wurde im Briefkasten zugestellt", words))
+    assert (report.status if report else None) == status
+
+
+@pytest.mark.parametrize(
+    ("words", "window"),
+    [
+        ("heute zwischen 09:10 - 10:40 Uhr am Ablageort", (time(9, 10), time(10, 40))),
+        ("heute zwischen 09:10 \u2013 10:40 Uhr", (time(9, 10), time(10, 40))),
+        ("heute zwischen 09:10 und 10:40 Uhr", (time(9, 10), time(10, 40))),
+        ("heute zwischen 09:10 bis 10:40 Uhr", (time(9, 10), time(10, 40))),
+        ("heute, Filiale offen zwischen 09:10 - 10:40 Uhr", (None, None)),
+        ("morgen zwischen 09:10 - 10:40 Uhr", (None, None)),
+    ],
+)
+def test_the_window_of_dhl(words: str, window: tuple[time | None, time | None]) -> None:
+    mail = m.DHL_TRACKED.changed("heute zwischen 14:10 - 15:40 Uhr", words)
+    assert told(mail) == ("dhl", "out_for_delivery", TODAY, None, *window)
+
+
+def test_a_window_of_dhl_that_cannot_be_is_none() -> None:
+    mail = m.DHL_TRACKED.changed("14:10 - 15:40", "15:40 - 14:10")
+    assert told(mail)[1:] == ("out_for_delivery", TODAY, None, None, None)
 
 
 def test_a_rescheduled_parcel_in_a_footer_of_ups_is_no_delay() -> None:
