@@ -27,6 +27,9 @@ for attempt in $(seq "${attempts}"); do
   # Only while another mirror is left in the file.
   if [ -f "${mirrors}" ] && grep -q 'priority:1$' "${mirrors}" && grep -qv 'priority:1$' "${mirrors}"; then
     sudo sed -i '/priority:1$/d' "${mirrors}"
+    echo "left out the first mirror of ${mirrors}"
+  else
+    echo "no mirror to leave out in ${mirrors}, the same servers again"
   fi
 done
 echo "::error::$* could not be loaded in ${attempts} attempts"

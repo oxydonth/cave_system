@@ -23,7 +23,7 @@ def install(tmp_path: Path, slow: str, mirrors: str = CLOUD + UBUNTU) -> tuple[i
     programs = tmp_path / "bin"
     programs.mkdir()
     for name, text in {
-        "sudo": 'exec "$@"',
+        "sudo": f'echo "$1" >> "{tmp_path}/as-root"\nexec "$@"',
         "apt-get": f'echo "$*" >> "{tmp_path}/calls"\n{slow}',
     }.items():
         (programs / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
@@ -64,6 +64,10 @@ def test_a_mirror_that_crawls_is_left_for_the_next_one(tmp_path, what, before):
     status, output, calls = install(tmp_path, slow)
     assert (status, calls) == (0, [*before, "update", LOAD, INSTALL])
     assert output.count("::warning::") == 1
+    assert "left out the first mirror" in output
+    # Everything that changes the runner runs as root, also what only a slow mirror brings about.
+    as_root = (tmp_path / "as-root").read_text().split()
+    assert as_root == ["timeout"] * len(before) + ["sed", "timeout", "timeout", "apt-get"]
     assert (tmp_path / "mirrors").read_text() == UBUNTU
 
 
@@ -74,7 +78,8 @@ def test_when_no_mirror_answers_it_fails_after_three_attempts(tmp_path):
 
 
 def test_the_only_mirror_is_never_taken_out(tmp_path):
-    install(tmp_path, "exit 100", mirrors=CLOUD)
+    _, output, _ = install(tmp_path, "exit 100", mirrors=CLOUD)
+    assert output.count("no mirror to leave out") == 3
     assert (tmp_path / "mirrors").read_text() == CLOUD
 
 
@@ -82,3 +87,9 @@ def test_the_installation_has_no_limit_and_its_failure_is_the_script_s(tmp_path)
     slow = '[[ "$*" == *--no-download* ]] || exit 0\nsleep 2; exit 7'
     status, _, calls = install(tmp_path, slow)
     assert (status, calls) == (7, ["update", LOAD, INSTALL])
+
+
+def test_on_a_runner_it_is_a_minute_and_the_runner_image_s_list_of_mirrors():
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "limit=${APT_LIMIT:-60}\n" in text
+    assert "mirrors=${APT_MIRRORS:-/etc/apt/apt-mirrors.txt}\n" in text
