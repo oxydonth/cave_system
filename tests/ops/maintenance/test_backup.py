@@ -217,6 +217,22 @@ def test_a_damaged_database_is_archived_as_it_is_and_named(
     assert f"WARNING: {damaged} could not be read" in notifications()[-1]
 
 
+def test_a_database_with_a_socket_beside_it_does_not_stop_the_backup(server, run_cave, backups):
+    make_database(server.data / DB)
+    beside = server.data / f"{DB}-wal"
+    os.mknod(beside, stat.S_IFSOCK | 0o600)
+
+    result = run_cave("backup")
+
+    assert result.code == 0
+    [archive] = archives(backups)
+    with tarfile.open(archive) as tar:
+        manifest = json.loads(tar.extractfile("manifest.json").read())
+        assert tar.extractfile(f"data/{DB}").read() == (server.data / DB).read_bytes()
+    assert manifest["databases"] == []
+    assert manifest["unreadable_databases"] == [DB]
+
+
 def test_backup_and_update_never_overlap(server, run_cave, backups, ctx, notifications):
     with Lock(ctx.paths.lock_file, "update"):
         result = run_cave("backup")
