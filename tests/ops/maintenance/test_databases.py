@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -57,6 +58,16 @@ def make(path, *, wal=True, rows=400):
         )
     con.commit()
     con.close()
+
+
+def socket_at(path):
+    """A Unix socket at ``path``; through its directory, as an address is at most 108 bytes."""
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        with socket.socket(socket.AF_UNIX) as one:
+            one.bind(f"/proc/self/fd/{directory}/{path.name}")
+    finally:
+        os.close(directory)
 
 
 def copied(home, runner=None):
@@ -507,6 +518,20 @@ def test_a_wal_that_is_a_link_is_not_followed(home):
     make(home / "config" / NAME)
     (home / "secret").write_text("secret")
     (home / "config" / f"{NAME}-wal").symlink_to(home / "secret")
+
+    with pytest.raises(_databases.NotCopied, match="not a regular file"):
+        copied(home)
+
+
+@pytest.mark.parametrize("odd", [socket_at, os.mkfifo])
+@pytest.mark.parametrize(
+    ("wal", "which"),
+    [(True, NAME), (True, f"{NAME}-shm"), (True, f"{NAME}-wal"), (False, f"{NAME}-journal")],
+)
+def test_a_socket_or_a_pipe_in_the_place_of_a_file_is_no_reason_to_stop(home, odd, wal, which):
+    make(home / "config" / NAME, wal=wal)
+    (home / "config" / which).unlink(missing_ok=True)
+    odd(home / "config" / which)
 
     with pytest.raises(_databases.NotCopied, match="not a regular file"):
         copied(home)

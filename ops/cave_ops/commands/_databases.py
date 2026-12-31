@@ -208,7 +208,8 @@ def _live_copy(name: str, directory: int, cell: Path) -> None:
             if _once(name, directory, cell):
                 return
         except OSError as error:
-            if error.errno in (*nofollow.LINK_ERRORS, errno.EINVAL):
+            # ENXIO: a socket, which cannot even be opened.
+            if error.errno in (*nofollow.LINK_ERRORS, errno.EINVAL, errno.ENXIO):
                 raise NotCopied(f"{name} is not a regular file any more") from error
             raise
         for left in os.listdir(cell):
