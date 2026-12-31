@@ -251,10 +251,9 @@ jobs:
           done
       # The tools of `cave offsite` (work package 75), from Ubuntu, in every part as well: its tests
       # run them for real against rclone's local backend, and fail here when they are not there.
+      # Through apt-install.sh, so that a slow mirror does not use up the time of the tests.
       - name: Install age and rclone
-        run: |
-          .github/actions/retry.sh sudo apt-get update
-          .github/actions/retry.sh sudo apt-get install -y --no-install-recommends age rclone
+        run: .github/actions/apt-install.sh age rclone
       # In parallel, one worker per CPU of the runner (PYTEST_WORKERS in the Makefile). The log
       # ends with the slowest tests, for whoever looks for where the time goes. Without the coverage
       # of the part, which says nothing on its own: the job `test` reports the suite's.

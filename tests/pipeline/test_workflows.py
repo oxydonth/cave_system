@@ -74,6 +74,14 @@ def test_every_pull_and_browser_installation_is_tried_again(files, wrapper):
     assert [(name, line) for name, line in found if wrapper not in line] == []
 
 
+def test_ubuntu_packages_are_installed_on_a_runner_within_a_limit():
+    # arm64.yml runs apt-get in a Debian container, which has neither sudo nor the runners' mirrors.
+    files = sorted(GITHUB.glob("*/*.yml")) + sorted(GITHUB.glob("actions/*/*.yml"))
+    lines = [line for path in files for line in commands(path)]
+    assert [line for line in lines if "sudo apt-get" in line] == []
+    assert any(".github/actions/apt-install.sh age rclone" in line for line in lines)
+
+
 def test_the_debian_image_is_pulled_before_it_is_run():
     text = "\n".join(commands(GITHUB / "workflows" / "arm64.yml"))
     pull = text.index('retry.sh docker pull --quiet "${DEBIAN_IMAGE}"')
