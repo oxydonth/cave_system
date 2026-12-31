@@ -458,7 +458,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
     "household.Household": "read from KEYS",
     "cave_heating._TOP_KEYS": {
         **_no(_FORMAT, "version"),
-        **_no(_THRESHOLD, "away_delay away_temperature defaults timing"),
+        **_no(_THRESHOLD, "away_delay away_temperature heat_while_away defaults timing"),
         **_no(_NAMING, "rooms"),
         **{
             key: key

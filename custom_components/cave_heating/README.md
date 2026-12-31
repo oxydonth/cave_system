@@ -31,6 +31,7 @@ version: 1                      # required; the format of the file
 presence:                       # optional; one entity or a list
   - device_tracker.max_phone
 away_delay: "00:30:00"
+heat_while_away: "17:00-22:00"   # optional; an empty home keeps its schedule then
 away_temperature: 16.0
 defaults:                       # for every room unless the room sets its own
   comfort_temperature: 21.0
@@ -102,6 +103,7 @@ timing: {}                      # optional; see below
 | `version` | — | Format of the file. Every earlier version stays accepted and is converted on load. |
 | `presence` | none | Someone is home if any says so: a zone with a count above zero, a person or device tracker `home`, anything else `on`. An entity that becomes unavailable keeps its last reading for `presence_unavailable_grace`, then counts as home; one never heard from counts as home at once. |
 | `away_delay` | `00:30:00` | How long presence must report nobody home before the home is away. |
+| `heat_while_away` | none | `"HH:MM-HH:MM"`, local time: the hours in which a room that is away by presence follows its schedule, so that it is warm before the building's boiler rests for the night. Only for an absence that began less than 24 hours before them; not with the home mode `away` nor during a holiday. Needs `presence`. |
 | `away_temperature` | 16.0 | First value of `number.cave_away_temperature`; afterwards the UI value wins. |
 | `comfort_temperature`, `eco_temperature` | 21.0, 17.5 | First values of the room's two numbers; afterwards the UI values win. A differing file value is logged on load. |
 | `boost_temperature`, `boost_duration` | 25.0, `00:30:00` | The preset `boost` and the default of `cave_heating.boost`. |

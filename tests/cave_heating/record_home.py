@@ -68,6 +68,7 @@ def at(month: int, day: int, clock: str) -> datetime:
 BLOCKS: Final[dict[str, Any]] = {
     "presence": [PHONE_A, PHONE_B],
     "away_delay": "00:10:00",
+    "heat_while_away": "17:00-22:00",
     "away_temperature": 16.0,
     "outdoor_temperature": OUTDOOR_T,
     "outdoor_humidity": OUTDOOR_H,
@@ -174,6 +175,7 @@ NEEDS: Final[dict[str, tuple[str, ...]]] = {
     "outdoor_humidity": ("outdoor_temperature",),
     "summer": ("outdoor_temperature",),
     "airing_reminder": ("mould", "outdoor_temperature", "outdoor_humidity"),
+    "heat_while_away": ("presence",),
     "leaving_note": ("presence",),
     "radiator_check": ("preheat", "insights", "outdoor_temperature"),
     "summer_hints": ("outdoor_temperature",),

@@ -207,6 +207,9 @@ class HeatingConfig:
     presence: tuple[str, ...] = ()
     away_delay: timedelta = timedelta(minutes=30)
     away_temperature: float = 16.0
+    # Concept section 5.3: the hours, as minutes after midnight, in which a room of an empty home
+    # follows its schedule.
+    heat_while_away: tuple[int, int] | None = None
     rooms: tuple[RoomConfig, ...] = ()
     timing: Timing = field(default_factory=Timing)
     # Concept section 5.7: a weather entity or a temperature sensor, and the summer mode.
@@ -621,6 +624,7 @@ _TOP_KEYS: Final = {
     "presence",
     "away_delay",
     "away_temperature",
+    "heat_while_away",
     "defaults",
     "rooms",
     "timing",
@@ -2086,6 +2090,19 @@ def parse(data: object) -> HeatingConfig:
         top["away_delay"] = _duration(err, "away_delay", data["away_delay"], positive=False)
     if "away_temperature" in data:
         top["away_temperature"] = _temperature(err, "away_temperature", data["away_temperature"])
+    if data.get("heat_while_away") is not None:
+        raw = data["heat_while_away"]
+        hours = parse_heat_hours(raw) if isinstance(raw, str) else None
+        if hours is None:
+            err.add(
+                "heat_while_away",
+                'must be the local hours in which an empty home is heated, such as "17:00-22:00" '
+                f"(HH:MM-HH:MM, the start before the end), but is {_describe(raw)}",
+            )
+        else:
+            top["heat_while_away"] = hours
+        if not presence:
+            err.add("heat_while_away", "needs presence: without it the home is never empty")
 
     defaults: dict[str, Any] = {}
     if data.get("defaults") is not None:

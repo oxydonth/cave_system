@@ -193,6 +193,7 @@ from .summer import (
 from .summer_hints import SummerHints
 from .texts import say, text
 from .values import number as _float
+from .while_away import keeps_schedule, next_change
 from .window_guess import WindowGuess
 from .window_reminder import ROOM_KEY_PREFIX, Message, WindowReminder
 
@@ -2002,6 +2003,22 @@ class HeatingRuntime:
             guest is not None and not room.config.guest_mode and not guest.residents.occupied(now)
         )
 
+    def _keeps_schedule(self, room: RoomRuntime, now: datetime) -> bool:
+        """``heat_while_away`` (concept section 5.3): in these hours a room that is away by
+        presence, the home's or its residents' (G12), follows its schedule. The home mode ``away``
+        and a holiday stay as they are."""
+        if self.home_mode is HomeMode.AWAY:
+            return False
+        nobody = self.away
+        if self.guest is not None and self._residents_set_back(room, now):
+            nobody = self.guest.residents
+        return keeps_schedule(
+            self.config.heat_while_away,
+            nobody.nobody_home_since,
+            now,
+            dt_util.get_default_time_zone(),
+        )
+
     @callback
     def _evaluate(self) -> None:
         """Bring everything up to date, send what is due, and set the next timer."""
@@ -2034,6 +2051,7 @@ class HeatingRuntime:
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.schedule_state(room, now)
+        away = away and not self._keeps_schedule(room, now)
         # A room with follows_away: false is kept out of the holiday and its warm-up as out of
         # away (rows 4b, 4c and 5): it follows its own schedule (section 5.3).
         holiday = self._holiday_target(now) if room.config.follows_away else None
@@ -2879,6 +2897,13 @@ class HeatingRuntime:
             (f"room {room_id}", partial(self._room_deadlines, room, now))
             for room_id, room in self.rooms.items()
         ]
+        zone = dt_util.get_default_time_zone()
+        parts.append(
+            (
+                "the hours an empty home is heated",
+                lambda: [next_change(self.config.heat_while_away, now, zone)],
+            )
+        )
         deadlines: list[datetime] = []
         for feature in self._features:
             deadlines.extend(
