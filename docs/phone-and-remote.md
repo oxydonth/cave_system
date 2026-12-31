@@ -97,7 +97,7 @@ The delay is there because phones drop off the Wi-Fi when they sleep, and the FR
 heat_while_away: "17:00-22:00"
 ```
 
-in `heating.yaml` the rooms follow their schedule in these hours although nobody is home, so they are warm when you come. Let the hours begin some four hours before the radiators turn cold in the evening, and end when they do. It costs the heat of these hours in an empty home. It does not apply when you have been away for longer than a day at their beginning, when you pressed "Leaving now", or during a holiday.
+in `heating.yaml` the rooms follow their schedule in these hours although nobody is home, so they are warm when you come. Let the hours begin some four hours before the radiators turn cold in the evening, and end when they do. It costs the heat of these hours in an empty home. It does not apply when you have been away for longer than a day at their beginning (after leaving at 18:00 the next evening is still heated), when you pressed "Leaving now", or during a holiday.
 
 If the tracker is unavailable or missing, the system assumes you are home.
 

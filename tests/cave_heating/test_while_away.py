@@ -11,9 +11,12 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
+from custom_components.cave_heating.const import STORAGE_KEY, STORAGE_VERSION
+from custom_components.cave_heating.preheat import Basis, RoomPreheat, RoomSetup
 from custom_components.cave_heating.schema import ConfigError, parse
 from custom_components.cave_heating.while_away import keeps_schedule, next_change
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
+from tests.cave_heating.preheat_helpers import Learnt, learnt_state
 
 BERLIN = ZoneInfo("Europe/Berlin")
 EVENING = (17 * 60, 22 * 60)
@@ -23,6 +26,7 @@ HOUR = timedelta(hours=1)
 LIVING = "climate.cave_living_room"
 STUDY = "climate.cave_study"
 MODE = "select.cave_home_mode"
+AIR = "sensor.living_air"
 OCCUPIED = "binary_sensor.cave_home_occupied"
 
 
@@ -262,3 +266,99 @@ async def test_a_restart_in_the_evening_keeps_the_rooms_warm(
     await home.advance(freezer, 5 * SEC)
     assert home.state(OCCUPIED).state == "off"
     assert shown(home) == (21.0, "comfort", "comfort")
+
+
+# --- The pre-heat -------------------------------------------------------------------------------
+
+
+async def start_learnt(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    **fields: Any,
+) -> RoomPreheat:
+    """Noon, somebody home, and a living room at 17.5 °C whose pre-heat has learnt 40 minutes per
+    kelvin: what the pre-heat keeps of it."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(local(12, 12))
+    setup = RoomSetup("Living Room", Basis.ROOM_SENSOR, True, (AIR, "climate.wohnzimmer"))
+    learnt = learnt_state({"living_room": Learnt(setup, [40.0] * 8)}, local(12, 12), BERLIN)
+    hass_storage[STORAGE_KEY] = {
+        "version": STORAGE_VERSION,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"preheat": learnt},
+    }
+    await home.thermostat("climate.wohnzimmer", target=21.0)
+    measured(home, 17.5)
+    home.set("person.max", "home")
+    await home.start(
+        config(
+            room(
+                "living_room",
+                "climate.wohnzimmer",
+                schedule="schedule.living",
+                temperature_sensor=AIR,
+            ),
+            presence=["person.max"],
+            away_delay="00:30:00",
+            preheat={},
+            **{"heat_while_away": "17:00-22:00", **fields},
+        )
+    )
+    preheat = home.runtime().preheat
+    assert preheat is not None
+    return preheat.rooms["living_room"]
+
+
+def measured(home: FakeHome, value: float) -> None:
+    home.set(AIR, str(value), device_class="temperature", unit_of_measurement="°C")
+
+
+async def hours_pass(
+    home: FakeHome, freezer: FrozenDateTimeFactory, moment: datetime, value: float
+) -> None:
+    """Until ``moment``, with a reading of the room every 10 minutes."""
+    while datetime.now(UTC) < moment:
+        measured(home, value)
+        await home.advance(freezer, min(10 * MIN, moment - datetime.now(UTC)))
+
+
+async def test_the_warm_up_of_an_empty_home_is_no_settled_comfort(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """P4: the schedule has been on since the morning, but the room is warming up from the
+    setback. Counted as a shortfall, some such evenings made the pre-heat doubtful."""
+    home.set("schedule.living", "on")
+    learnt = await start_learnt(hass, home, freezer, hass_storage)
+    home.set("person.max", "not_home")
+    await hours_pass(home, freezer, local(12, 20), 18.5)
+    assert shown(home) == (21.0, "comfort", "comfort")
+    assert learnt.day_hist == {}
+    # Somebody comes home: the 2 hours begin with the arrival, not with the schedule.
+    home.set("person.max", "home")
+    await hours_pass(home, freezer, local(12, 21, 50), 19.0)
+    assert learnt.day_hist == {}
+    await hours_pass(home, freezer, local(12, 23), 20.5)
+    assert set(learnt.day_hist) == {5}
+    assert sum(learnt.day_hist.values()) == pytest.approx(3600, abs=60)
+
+
+async def test_a_pre_heat_starts_in_the_hours_and_not_before_them(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """P3: due from 16:00 on, held back by the empty home until 17:00."""
+    home.set("schedule.living", "off", next_event=local(12, 18))
+    await start_learnt(hass, home, freezer, hass_storage)
+    home.set("person.max", "not_home")
+    await hours_pass(home, freezer, local(12, 16, 59), 17.5)
+    assert shown(home) == (16.0, "away", "away")
+    await hours_pass(home, freezer, local(12, 17, 1), 17.5)
+    assert shown(home) == (21.0, "comfort", "preheat")

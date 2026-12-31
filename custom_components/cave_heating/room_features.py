@@ -339,6 +339,12 @@ class PreheatFeature(Feature[Preheat]):
         )
         statuses = [driver.status(now) for driver in room.drivers]
         schedule = host.schedule_state(room, now)
+        # In the hours of ``heat_while_away`` an empty home's room warms up from the setback for
+        # hours, long after its schedule turned on: no settled comfort (P4), which begins with the
+        # later of the schedule and the arrival.
+        in_comfort_period = (
+            schedule is not None and schedule.state == "on" and not host.room_away(room, now)
+        )
         preheat.observe(
             room.config.id,
             now,
@@ -356,7 +362,7 @@ class PreheatFeature(Feature[Preheat]):
                 ),
                 home_mode=host.home_mode.value,
                 outdoor=host.outdoor,
-                schedule_on=schedule is not None and schedule.state == "on",
+                schedule_on=in_comfort_period,
                 full=_full_target(room),
             ),
         )

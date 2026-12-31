@@ -1988,7 +1988,7 @@ class HeatingRuntime:
         """The home's away: row 5's condition for a room that follows it."""
         return is_away(self.home_mode, self.away.occupied(now))
 
-    def _room_away(self, room: RoomRuntime, now: datetime) -> bool:
+    def room_away(self, room: RoomRuntime, now: datetime) -> bool:
         """Row 5's condition for the room: never for one with ``follows_away: false``."""
         return is_away(
             self.home_mode, self.away.occupied(now), room.config.follows_away
@@ -3370,7 +3370,7 @@ class HeatingRuntime:
         room.state.set_override(
             now,
             room.config.override_max,
-            away=self._room_away(room, now),
+            away=self.room_away(room, now),
             target=target,
             schedule=room.schedule.last,
         )
@@ -3390,7 +3390,7 @@ class HeatingRuntime:
             room.state.set_override(
                 now,
                 room.config.override_max,
-                away=self._room_away(room, now),
+                away=self.room_away(room, now),
                 preset=preset,
                 schedule=room.schedule.last,
             )

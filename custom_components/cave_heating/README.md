@@ -648,8 +648,9 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
   evaluation at or after the comfort start less the lead, and runs until the schedule turns on,
   or until `preheat_check` after the comfort start at the latest.
 - **What wins over it** (P3): summer, the home mode `away` or `off`, nobody home past the away
-  delay, the room switched off, a boost while it lasts, and an override; one in effect within
-  `max_lead` before a comfort start holds the pre-heat off until that comfort start has passed
+  delay (but not in the hours of `heat_while_away`), the room switched off, a boost while it lasts,
+  and an override; one in effect within `max_lead` before a comfort start holds the pre-heat off
+  until that comfort start has passed
   (choosing `eco` by hand stops one pre-heat), one that ended before then holds nothing. The
   home mode `away` and nobody home hold nothing off in a room with `follows_away: false`, nor
   does a holiday.
