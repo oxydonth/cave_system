@@ -817,13 +817,16 @@ accepted:
       - CVE-2026-72896
     reason: >-
       OpenSSL 3.5.9, matched on Debian's libssl3t64, openssl and openssl-provider-legacy
-      3.5.9-1~deb13u1 of the simulator's base image; Debian does not fix it ("wont-fix"). A program
-      that sets AES-CCM's key before the length of its nonce has the nonce cut short without a
-      word. TLS never does that, and TLS and hashes are all that Python's own modules use this
-      library for. The simulated BLU remote encrypts with AES-CCM through the package cryptography,
-      whose wheel brings its own OpenSSL (not linked to the system's; two nonces that differ in the
-      last byte only give different ciphertexts, tried on 31 December 2026). The simulator never
-      runs in a home. Removed with a base image that has a fixed OpenSSL.
+      3.5.9-1~deb13u1 of the simulator's base image. OpenSSL rates it low (advisory of 29 December
+      2026); Debian has no fixed version yet and puts it off until its next security update. A
+      program that sets AES-CCM's key before the length of its nonce has the nonce cut short
+      without a word. TLS sets the length first, and TLS and hashes are all that Python's own
+      modules use this library for. The simulated BLU remote encrypts with AES-CCM through the
+      package cryptography, whose wheel brings its own OpenSSL (4.0.3, which has the flaw too),
+      but cryptography sets the lengths of nonce and tag before the key, the order that is not
+      affected (two nonces that differ in the last byte only give different ciphertexts, tried on
+      31 December 2026). The simulator never runs in a home. Removed with a base image that has
+      OpenSSL 3.5.11 or Debian's fix.
     date: 2026-12-31
     review: 2027-02-15
   - scanner: codeql
