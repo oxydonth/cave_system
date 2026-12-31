@@ -193,6 +193,7 @@ from .summer import (
 from .summer_hints import SummerHints
 from .texts import say, text
 from .values import number as _float
+from .while_away import keeps_schedule, next_change
 from .window_guess import WindowGuess
 from .window_reminder import ROOM_KEY_PREFIX, Message, WindowReminder
 
@@ -1987,7 +1988,7 @@ class HeatingRuntime:
         """The home's away: row 5's condition for a room that follows it."""
         return is_away(self.home_mode, self.away.occupied(now))
 
-    def _room_away(self, room: RoomRuntime, now: datetime) -> bool:
+    def room_away(self, room: RoomRuntime, now: datetime) -> bool:
         """Row 5's condition for the room: never for one with ``follows_away: false``."""
         return is_away(
             self.home_mode, self.away.occupied(now), room.config.follows_away
@@ -2000,6 +2001,22 @@ class HeatingRuntime:
         guest = self.guest
         return (
             guest is not None and not room.config.guest_mode and not guest.residents.occupied(now)
+        )
+
+    def _keeps_schedule(self, room: RoomRuntime, now: datetime) -> bool:
+        """``heat_while_away`` (concept section 5.3): in these hours a room that is away by
+        presence, the home's or its residents' (G12), follows its schedule. The home mode ``away``
+        and a holiday stay as they are."""
+        if self.home_mode is HomeMode.AWAY:
+            return False
+        nobody = self.away
+        if self.guest is not None and self._residents_set_back(room, now):
+            nobody = self.guest.residents
+        return keeps_schedule(
+            self.config.heat_while_away,
+            nobody.nobody_home_since,
+            now,
+            dt_util.get_default_time_zone(),
         )
 
     @callback
@@ -2034,6 +2051,7 @@ class HeatingRuntime:
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.schedule_state(room, now)
+        away = away and not self._keeps_schedule(room, now)
         # A room with follows_away: false is kept out of the holiday and its warm-up as out of
         # away (rows 4b, 4c and 5): it follows its own schedule (section 5.3).
         holiday = self._holiday_target(now) if room.config.follows_away else None
@@ -2879,6 +2897,13 @@ class HeatingRuntime:
             (f"room {room_id}", partial(self._room_deadlines, room, now))
             for room_id, room in self.rooms.items()
         ]
+        zone = dt_util.get_default_time_zone()
+        parts.append(
+            (
+                "the hours an empty home is heated",
+                lambda: [next_change(self.config.heat_while_away, now, zone)],
+            )
+        )
         deadlines: list[datetime] = []
         for feature in self._features:
             deadlines.extend(
@@ -3345,7 +3370,7 @@ class HeatingRuntime:
         room.state.set_override(
             now,
             room.config.override_max,
-            away=self._room_away(room, now),
+            away=self.room_away(room, now),
             target=target,
             schedule=room.schedule.last,
         )
@@ -3365,7 +3390,7 @@ class HeatingRuntime:
             room.state.set_override(
                 now,
                 room.config.override_max,
-                away=self._room_away(room, now),
+                away=self.room_away(room, now),
                 preset=preset,
                 schedule=room.schedule.last,
             )

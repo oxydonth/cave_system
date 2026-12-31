@@ -248,7 +248,7 @@ class Observation:
     confirmed: bool  # every thermostat confirmed what is wanted of it (section 5.5)
     home_mode: str
     outdoor: float | None
-    schedule_on: bool
+    schedule_on: bool  # and the room not away, also where ``heat_while_away`` warms it (P4)
     full: bool = False  # the thermostats are sent the full target (section 5.13)
 
 

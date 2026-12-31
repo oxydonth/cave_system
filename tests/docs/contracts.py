@@ -620,6 +620,11 @@ def repository_names(root: Path = ROOT) -> list[Name]:
 # This is the one list of exceptions: tests/demo/test_demo_optional.py fails for a block or a
 # file that is in neither the demo nor this list.
 LEFT_OUT: dict[str, tuple[str, object]] = {
+    "heat_while_away": (
+        "in its hours the demo's empty home would not be set back, and whoever tries it in the "
+        "evening would take that for a fault",
+        "17:00-22:00",
+    ),
     "parcels.yaml": (
         "it reads a mailbox through Home Assistant's IMAP integration, which needs a mail server "
         "outside",

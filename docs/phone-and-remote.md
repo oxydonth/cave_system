@@ -91,6 +91,14 @@ When every listed phone is gone, nothing happens at once. Only after nobody has 
 
 The delay is there because phones drop off the Wi-Fi when they sleep, and the FRITZ!Box then reports them as gone. The FRITZ!Box Tools integration has its own option, **consider home** (seconds before a disconnected device counts as not at home), under the integration's options; the two together decide how long a phone can be quiet. A phone that sleeps for ten minutes therefore does not set the heating back. A boost or an override you set by hand is not cancelled when presence turns to away, for the same reason.
 
+**Coming home late to a building whose boiler rests at night.** Rooms that were set back all afternoon cannot warm up any more once the building's heating has gone down for the night. With
+
+```yaml
+heat_while_away: "17:00-22:00"
+```
+
+in `heating.yaml` the rooms follow their schedule in these hours although nobody is home, so they are warm when you come. Let the hours begin some four hours before the radiators turn cold in the evening, and end when they do. It costs the heat of these hours in an empty home. It does not apply when you have been away for longer than a day at their beginning (after leaving at 18:00 the next evening is still heated), when you pressed "Leaving now", or during a holiday.
+
 If the tracker is unavailable or missing, the system assumes you are home.
 
 While a guest stays, [guest mode](#6-guests) keeps the home from being set back when you leave.
