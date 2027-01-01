@@ -307,6 +307,74 @@ def test_an_unknown_mode_offers_no_change(browser: Browser) -> None:
     assert "Not reachable" in card.text(".acts")
 
 
+WAY = "switch.cave_on_our_way"
+SET_BACK = f"S('{WAY}', 'off'); S('binary_sensor.cave_home_occupied', 'off')"
+
+
+def on_the_way(config: dict[str, Any]) -> dict[str, Any]:
+    """The wall's configuration in a home with a holiday and a guest mode as well."""
+    extra = {"holiday": "sensor.cave_holiday", "guest": "input_boolean.guests"}
+    return config | {"on_our_way": config["on_our_way"] | extra}
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+@pytest.mark.parametrize(
+    ("states", "shown"),
+    [
+        ({}, None),
+        ({"binary_sensor.cave_home_occupied": "off"}, "on"),
+        ({"select.cave_home_mode": "away"}, "on"),
+        ({"sensor.cave_holiday": "holiday"}, "on"),
+        ({"sensor.cave_holiday": "planned"}, None),
+        ({"binary_sensor.cave_home_occupied": "off", "select.cave_home_mode": "off"}, None),
+        ({"binary_sensor.cave_home_occupied": "off", "input_boolean.guests": "on"}, None),
+        ({"binary_sensor.cave_home_occupied": "off", WAY: "on"}, "off"),
+        ({"binary_sensor.cave_home_occupied": "off", WAY: "unavailable"}, None),
+    ],
+)
+def test_on_our_way_is_there_while_the_home_is_set_back(
+    browser: Browser, name: str, states: dict[str, str], shown: str | None
+) -> None:
+    """As on the start view (tests/tools/test_on_our_way_card.py)."""
+    lived_in = {
+        WAY: "off",
+        "binary_sensor.cave_home_occupied": "on",
+        "sensor.cave_holiday": "off",
+        "input_boolean.guests": "off",
+    }
+    card = cards.open_card(browser, name, on_the_way(cards.wall_config()))
+    card.js(
+        "all => { for (const [e, s] of Object.entries(all)) S(e, s,"
+        " {until: '2026-01-01T18:40:00'}); push(); }",
+        lived_in | states,
+    )
+    assert card.js("sr('[data-way]')?.dataset.way ?? null") == shown
+    quiet(card)
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_on_our_way_is_pressed_at_once_and_taken_back_there(
+    browser: Browser, name: str, size: tuple[int, int]
+) -> None:
+    options = {"size": size, "touch": size[0] < 1000, "before": SET_BACK}
+    card = made(browser, name, **options)
+    assert card.text("[data-way]") == "On our wayWarm the rooms"
+    wide, all_wide, high = card.js(
+        "(() => { const b = sr('[data-way]'); return [b.getBoundingClientRect().width,"
+        " sr('.acts').clientWidth, b.getBoundingClientRect().height]; })()"
+    )
+    assert wide > all_wide * 0.85
+    assert high >= 43.5
+    card.js("sr('[data-way]').click()")
+    assert card.calls() == [("switch", "turn_on", {"entity_id": WAY})]
+
+    card.js(f"S('{WAY}', 'on', {{until: '2026-01-01T18:40:00'}}); push()")
+    assert "until 18:40" in card.text("[data-way]")
+    card.js("sr('[data-way]').click()")
+    assert card.calls() == [("switch", "turn_off", {"entity_id": WAY})]
+
+
 def test_a_tap_on_a_lamp_toggles_exactly_that_lamp(browser: Browser) -> None:
     card = wall(browser)
     card.js("sr(\"[data-lamp='switch.lamp_2']\").click()")
@@ -401,7 +469,7 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         allowed |= {r["switch"]["entity"] for r in floor["rooms"] if "switch" in r}
         allowed |= {machine["emptied"] for machine in floor.get("machines", [])}
     allowed |= {lamp["entity"] for lamp in config.get("lamps", [])} | {config.get("home_mode")}
-    allowed.add(config.get("everything_off"))
+    allowed |= {config.get("everything_off"), config.get("on_our_way", {}).get("entity")}
     calls = card.calls()
     assert calls
     assert {data["entity_id"] for _, _, data in calls} <= allowed
@@ -415,6 +483,8 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         ("wall", "homeassistant", "toggle", "switch.washer_plug"),
         ("wall", "climate", "set_temperature", "climate.other"),
         ("wall", "input_button", "press", "input_button.other"),
+        ("wall", "switch", "turn_on", "switch.lamp_1"),
+        ("wall", "switch", "turn_off", "switch.washer_plug"),
         ("wall", "input_button", "press", "input_button.cave_good_night"),  # no good_night key
         ("plan", "homeassistant", "toggle", "input_boolean.other"),
         ("plan", "climate", "set_temperature", "climate.cave_living_room"),
@@ -422,6 +492,7 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         ("plan", "homeassistant", "toggle", "button.cave_laundry_dryer_emptied"),
         ("neon", "lock", "unlock", "lock.front_door"),
         ("neon", "homeassistant", "toggle", "switch.washer_plug"),
+        ("neon", "switch", "turn_off", "switch.washer_plug"),
         ("neon", "climate", "set_temperature", "climate.other"),
         ("neon-plan", "lock", "unlock", "lock.front_door"),
         ("neon-plan", "homeassistant", "toggle", "input_boolean.other"),
@@ -447,6 +518,8 @@ def test_a_call_outside_the_list_never_reaches_home_assistant(
         ("wall", "c.rooms[0].resume = 'button.restart'"),
         ("wall", "c.home_mode = 'select.other'"),
         ("wall", "c.everything_off = 'input_button.other'"),
+        ("wall", "c.on_our_way.entity = 'switch.washer_plug'"),
+        ("neon", "c.on_our_way.entity = 'switch.lamp_1'"),
         ("wall", "c.good_night = {button: 'input_button.other'}"),
         ("plan", "c.floors[0].lamps[0].entity = 'lock.front_door'"),
         ("plan", "c.floors[1].rooms[0].switch.entity = 'switch.guest'"),
@@ -979,9 +1052,18 @@ def test_a_parcels_text_with_markup_is_shown_as_text(browser: Browser) -> None:
 # ----------------------------------------------------------------- the indoor camera (WP74)
 
 
+def words_of(*parts: str) -> list[list[str]]:
+    """The generator's ``words`` of these parts of the wall, in both languages."""
+    english = render_dashboard._wall_words(parts)
+    with speaking("de"):
+        return english + render_dashboard._wall_words(parts)
+
+
 def camera_config(**camera: str) -> dict[str, Any]:
     """The wall's configuration with one made-up camera, as the generator writes it."""
-    return cards.wall_config() | {
+    config = cards.wall_config()
+    return config | {
+        "words": config["words"] + words_of("cameras"),
         "camera_pause": "input_boolean.cave_camera_pause",
         "cameras": [
             {
@@ -1063,14 +1145,11 @@ def crowded_wall() -> dict[str, Any]:
     """The wall with the most tiles these tests know: twelve lamps, the TV, "Everything off" and
     "Good night", the heating's and the settings' buttons and two cameras."""
     cameras = cards.camera_wall_config()
-    words = render_dashboard._wall_words(["tv"])
-    with speaking("de"):
-        words += render_dashboard._wall_words(["tv"])
     config = cards.wall_config(12, good_night=True)
     config |= {key: cameras[key] for key in ("camera_pause", "cameras")}
     config["tv"] = {"entity": "media_player.tv", "name": "Living room TV",
                     "off": "input_button.cave_tv_off", "apps": []}  # fmt: skip
-    config["words"] = config["words"] + words
+    config["words"] = config["words"] + words_of("tv", "cameras")
     return config
 
 
@@ -1982,10 +2061,11 @@ def three(browser: Browser, config: dict[str, Any] | None = None, **options: Any
 
 
 def every(browser: Browser) -> dict[str, Any]:
+    config = cards.wall_config(3, True)
     return (
-        camera_config()
-        | cards.wall_config(3, True)
+        config
         | {key: camera_config()[key] for key in ("camera_pause", "cameras")}
+        | {"words": config["words"] + words_of("cameras")}
     )
 
 

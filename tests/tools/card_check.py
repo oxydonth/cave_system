@@ -413,6 +413,8 @@ SERVICES: dict[str, frozenset[str]] = {
             "homeassistant.toggle",
             "select.select_option",
             "input_button.press",
+            "switch.turn_on",
+            "switch.turn_off",
         }
     ),
     # The TV on the plan only through its two buttons (concept section 23, F16); `button.press` is

@@ -17,10 +17,7 @@ const TEXT = {
     back: "Back home", lowered: "Heating is lowered", lower: "Lower the heating", settings: "Settings", cancel: "Cancel",
     confirm: "Please confirm", ok: "OK", askAway: "Lower the heating? It stays low until someone presses “Back home”.",
     askBack: "Let the heating follow the schedule again?", failed: "That did not work", minutes: "min", hours: "h",
-    unit: "°C", page: "Open the room's page",
-    allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
-    stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms.",
-    watching: "watching", reportsNothing: "reports nothing", notWatching: "not watching", paused: "paused"},
+    unit: "°C", page: "Open the room's page"},
   de: {comfort: "Komfort", eco: "Absenkung", boost: "Boost", override: "Manuell", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
     running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
@@ -35,10 +32,7 @@ const TEXT = {
     back: "Wieder da", lowered: "Heizung abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
     confirm: "Bitte bestätigen", ok: "OK", askAway: "Heizung absenken? Sie bleibt niedrig, bis jemand „Wieder da“ drückt.",
     askBack: "Heizung wieder nach Zeitplan laufen lassen?", failed: "Hat nicht geklappt", minutes: "Min.", hours: "Std.",
-    unit: "°C", page: "Seite des Raums öffnen",
-    allOff: "Alles aus", goodNight: "Gute Nacht", lampsOn: "An", noLamp: "Keine Lampe ist an.", noneReached: "Keine erreichbare Lampe ist an.",
-    stays: "bleibt an", lampsLost: "Nicht erreichbar", winOpen: "Fenster offen", winMaybe: "Vielleicht offen", winNone: "Kein offenes Fenster bekannt.", winSeen: "Überwacht: {n} von {m} Räumen.",
-    watching: "beobachtet", reportsNothing: "meldet nichts", notWatching: "beobachtet nicht", paused: "pausiert"},
+    unit: "°C", page: "Seite des Raums öffnen"},
 };
 const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", fog: "mdi:weather-fog", hail: "mdi:weather-hail",
   lightning: "mdi:weather-lightning", "lightning-rainy": "mdi:weather-lightning-rainy", partlycloudy: "mdi:weather-partly-cloudy",
@@ -130,7 +124,7 @@ const goChip = (cls, path, icon, text) => `<button class="chip glass wrap ${cls}
 class CaveWallCard extends HTMLElement {
   setConfig(c) {
     if (!c || !Array.isArray(c.rooms) || !c.rooms.length) throw new Error("rooms is missing");
-    const may = {"climate.set_temperature": [], "climate.set_preset_mode": [], "button.press": [], "homeassistant.toggle": [], "select.select_option": [], "input_button.press": []};
+    const may = {"climate.set_temperature": [], "climate.set_preset_mode": [], "button.press": [], "homeassistant.toggle": [], "select.select_option": [], "input_button.press": [], "switch.turn_on": [], "switch.turn_off": []};
     const take = (key, entity, pattern) => { if (!ENTITY.test(entity) || !pattern.test(entity)) throw new Error(`not an entity this card may control: ${entity}`); may[key].push(entity); };
     for (const r of c.rooms) {
       if (r.climate) { take("climate.set_temperature", r.climate, /^climate\.cave_/); take("climate.set_preset_mode", r.climate, /^climate\.cave_/); }
@@ -138,6 +132,7 @@ class CaveWallCard extends HTMLElement {
     }
     for (const l of c.lamps || []) take("homeassistant.toggle", l.entity, /^(switch|light)\./);
     if (c.home_mode) take("select.select_option", c.home_mode, /^select\.cave_home_mode$/);
+    if (c.on_our_way) for (const k of ["switch.turn_on", "switch.turn_off"]) take(k, c.on_our_way.entity, /^switch\.cave_on_our_way$/);
     for (const b of [c.everything_off, c.good_night?.button]) if (b) take("input_button.press", b, /^input_button\.cave_(everything_off|good_night)$/);
     for (const k of c.cameras || []) if (k.live && !/^camera\.[a-z0-9_]+$/.test(k.live)) throw new Error(`not a camera: ${k.live}`);
     this._may = may; this._c = c; this._words = new Map(c.words || []); this._sel = 0; this._hist = {}; this._local = null; this._pending = null;
@@ -379,19 +374,21 @@ class CaveWallCard extends HTMLElement {
     const c = this._c, m = this._st(c.home_mode), out = [], spans = lampSpans((c.lamps || []).length);
     (c.lamps || []).forEach((l, i) => { const s = this._st(l.entity), on = s && s.state === "on";
       out.push(`<button class="act glass ${on ? "lit" : ""} ${spans[i] === 2 ? "small" : ""}" style="grid-column:span ${spans[i]}" data-lamp="${esc(l.entity)}" aria-pressed="${!!on}"><i><ha-icon icon="mdi:floor-lamp"></ha-icon></i><span>${esc(l.name)}<small>${esc(on ? this._t("on") : s && s.state === "off" ? this._t("off") : this._t("unreachable"))}</small></span></button>`); });
-    const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
+    const act = (attr, icon, label, small, span = 3) => out.push(`<button class="act glass" style="grid-column:span ${span}" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
     const paused = this._st(c.camera_pause)?.state === "on";
     (c.cameras || []).forEach(k => { let s = this._st(k.detection)?.state;   // always there; no load before a tap
       if (this._st(k.network)?.state === "not_home") s = "";
       const on = this._st(k.motion)?.state === "unavailable" ? "reportsNothing" : "watching";   // set to watch, but movements cannot arrive
       act(k.live ? `data-cam data-more="${esc(k.live)}"` : "data-cam", "mdi:cctv", k.name, this._t(s === "on" ? on : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
+    const w = c.on_our_way, s = this._st(w?.entity), is = (e, v) => this._st(e)?.state === v, go = `data-go="${esc(c.settings_path)}"`;
+    if (s?.state === "on") act('data-way="off"', "mdi:home-clock", this._t("way"), this._t("wayOn").replace("%s", new Date(s.attributes.until).toLocaleTimeString(this._locale, {timeStyle: "short"})), 6);
+    else if (s?.state === "off" && m?.state !== "off" && !is(w.guest, "on") && (is(w.occupied, "off") || m?.state === "away" || is(w.holiday, "holiday"))) act('data-way="on"', "mdi:home-clock-outline", this._t("way"), this._t("wayWarm"), 6);
     if (c.home_mode) {
-      const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));
       else if (m.state === "off") act(go, "mdi:radiator-off", this._t("heatingOff"));
       else { const away = m.state === "away"; act(`data-mode="${away ? "auto" : "away"}"`, away ? "mdi:home-import-outline" : "mdi:home-export-outline", this._t(away ? "back" : "leaving"), this._t(away ? "lowered" : "lower")); }
     }
-    act(`data-go="${esc(c.settings_path)}"`, "mdi:cog", this._t("settings"));
+    act(go, "mdi:cog", this._t("settings"));
     this._put(this.$(".acts"), out.join("")); try { this.$("cave-tv-card")?.show(this._h, this._c); } catch {}
     this._night();
   }
@@ -409,7 +406,7 @@ class CaveWallCard extends HTMLElement {
     if (night) {
       const s = this._st(night.windows)?.attributes, opened = s?.rooms || [], seen = (s?.watched || []).length;
       line([...this._open(opened), opened.length ? "" : this._t("winNone"),
-        seen < night.rooms ? this._t("winSeen").replace("{n}", seen).replace("{m}", night.rooms) : ""]);
+        seen < night.rooms ? this._t("winSeen").replace("%s", seen).replace("%s", night.rooms) : ""]);
     }
     this._put(this.$(".night"), out.join(""));
   }
@@ -461,6 +458,8 @@ class CaveWallCard extends HTMLElement {
     if (d.resume !== undefined) { this._pending = null; this._local = null; return this._call("button", "press", {entity_id: r.resume}); }
     if (d.lamp) return this._call("homeassistant", "toggle", {entity_id: d.lamp});
     if (d.press) return this._call("input_button", "press", {entity_id: d.press});
+    if (d.way === "on") return this._call("switch", "turn_on", {entity_id: c.on_our_way.entity});
+    if (d.way) return this._call("switch", "turn_off", {entity_id: c.on_our_way.entity});
     if (d.mode) { const was = this._st(c.home_mode)?.state; return this._ask(this._t(d.mode === "away" ? "askAway" : "askBack"),
       () => this._st(c.home_mode)?.state === was && this._call("select", "select_option", {entity_id: c.home_mode, option: d.mode})); }
     if (d.more) return this.dispatchEvent(new CustomEvent("hass-more-info", {bubbles: true, composed: true, detail: {entityId: d.more}}));

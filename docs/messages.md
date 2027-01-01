@@ -1749,6 +1749,24 @@ table, then this page.
 | advance | Vorabinfo |
 | No weather news | Keine Wetterdaten |
 | Check the windows | Fenster prüfen |
+| watching | beobachtet |
+| reports nothing | meldet nichts |
+| not watching | beobachtet nicht |
+| paused | pausiert |
+| Everything off | Alles aus |
+| Good night | Gute Nacht |
+| On | An |
+| No lamp is on. | Keine Lampe ist an. |
+| No reachable lamp is on. | Keine erreichbare Lampe ist an. |
+| stays on | bleibt an |
+| Not reachable | Nicht erreichbar |
+| Window open | Fenster offen |
+| Maybe open | Vielleicht offen |
+| No open window known. | Kein offenes Fenster bekannt. |
+| Watched: %s of %s rooms. | Überwacht: %s von %s Räumen. |
+| On our way | Wir sind unterwegs |
+| Warm the rooms | Räume aufheizen |
+| Warming up, until %s. Tap to stop | Heizt auf, bis %s. Tippen beendet |
 | On | An |
 | Off | Aus |
 | Not reachable. Switch it on with its own remote control. | Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein. |

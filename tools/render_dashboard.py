@@ -169,7 +169,7 @@ _WALL_OPTIONS = frozenset(
     | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
     | {"maintenance_path", "everything_off", "good_night", "parcels"}
     | {"cameras", "occupied", "camera_pause", "bins", "warnings", "words", "tv", "shopping"}
-    | {"appointments"}
+    | {"appointments", "on_our_way"}
 )
 
 ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
@@ -5236,12 +5236,17 @@ def on_our_way_template() -> str:
     )
 
 
+def offers_on_our_way(home: Home) -> bool:
+    """Z2: whether the home has the switch: with ``presence`` and a room that follows away."""
+    return bool(home.presence) and any(room.follows_away for room in home.rooms)
+
+
 def _on_our_way_cards(home: Home) -> list[Card]:
     """On our way (concept section 5.21): the tile while the home is set back, and while it runs
     until when, with a tap that takes it back. Never both, and neither while the home is lived in.
-    At once, without a question: a tap by mistake is taken back at the same place. For a home with
-    the switch only: with ``presence`` and a room that follows away (Z2)."""
-    if not home.presence or not any(room.follows_away for room in home.rooms):
+    At once, without a question: a tap by mistake is taken back at the same place. The wall card's
+    button (``_acts`` in its file) follows the same conditions."""
+    if not offers_on_our_way(home):
         return []
     set_back: list[Card] = [
         {"condition": "state", "entity": OCCUPIED, "state": "off"},
@@ -5872,8 +5877,8 @@ def _outdoor(home: Home) -> dict[str, str]:
     return found
 
 
-# The words of the wall card's chips for parcels, bins and weather warnings and of the TV card, in
-# the file's language, which the card's ``language`` names: the keys of each, each in the table as
+# The words of the wall card's optional parts (chips, buttons, lines) and of the TV card, in the
+# file's language, which the card's ``language`` names: the keys of each, each in the table as
 # ``wall_<key>``. Only what is configured is written.
 WALL_WORDS: dict[str, tuple[str, ...]] = {
     "parcels": (
@@ -5884,6 +5889,7 @@ WALL_WORDS: dict[str, tuple[str, ...]] = {
     "warnings": (
         "today", "tomorrow", "storm", "thunderstorm", "rain", "ice", "frost", "heat", "snow",
         "thaw", "other", "level", "advance", "stale", "checkWindows",
+        "winOpen", "winMaybe", "winNone",
     ),
     "tv": (
         "tvOn", "tvOff", "tvLost", "tvDown", "tvPlay", "tvPause", "tvUp", "tvStop", "tvFailed",
@@ -5891,6 +5897,10 @@ WALL_WORDS: dict[str, tuple[str, ...]] = {
     "tv_switch": ("tvStart", "tvStarting"),
     "shopping": ("shopBuy", "shopNone", "shopLost"),
     "appointments": ("apptAt", "apptAllDay"),
+    "cameras": ("watching", "reportsNothing", "notWatching", "paused"),
+    "everything_off": ("allOff", "lampsOn", "noLamp", "noneReached", "lampsLost"),
+    "good_night": ("goodNight", "stays", "winOpen", "winMaybe", "winNone", "winSeen"),
+    "on_our_way": ("way", "wayWarm", "wayOn"),
 }  # fmt: skip
 
 
@@ -5965,6 +5975,13 @@ def wall_card(home: Home, files: Loaded) -> Card:
         ]
     if home.rooms:
         found["home_mode"] = HOME_MODE
+    if offers_on_our_way(home):
+        # For a phone that opens this page, under the conditions of the start view.
+        found["on_our_way"] = (
+            {"entity": ON_OUR_WAY, "occupied": OCCUPIED}
+            | ({"holiday": HOLIDAY_SENSOR} if home.holiday else {})
+            | ({"guest": home.guest_mode} if home.guest_mode is not None else {})
+        )
     if lamps is not None and lamps.lamps:
         found["everything_off"] = lamp_file.EVERYTHING_OFF_BUTTON
         if lamps.stays_on is not None:

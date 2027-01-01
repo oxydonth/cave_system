@@ -55,8 +55,40 @@ views:
     - entity: sensor.cave_attention_unavailable
       kind: unavailable
     home_mode: select.cave_home_mode
+    on_our_way:
+      entity: switch.cave_on_our_way
+      occupied: binary_sensor.cave_home_occupied
     everything_off: input_button.cave_everything_off
     good_night:
       button: input_button.cave_good_night
       windows: sensor.cave_open_windows
       rooms: 2
+    words:
+    - - en.allOff
+      - Everything off
+    - - en.lampsOn
+      - 'On'
+    - - en.noLamp
+      - No lamp is on.
+    - - en.noneReached
+      - No reachable lamp is on.
+    - - en.lampsLost
+      - Not reachable
+    - - en.goodNight
+      - Good night
+    - - en.stays
+      - stays on
+    - - en.winOpen
+      - Window open
+    - - en.winMaybe
+      - Maybe open
+    - - en.winNone
+      - No open window known.
+    - - en.winSeen
+      - 'Watched: %s of %s rooms.'
+    - - en.way
+      - On our way
+    - - en.wayWarm
+      - Warm the rooms
+    - - en.wayOn
+      - Warming up, until %s. Tap to stop
