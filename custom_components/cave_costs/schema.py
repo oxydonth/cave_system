@@ -382,6 +382,8 @@ class CostsConfig:
     electricity: Electricity | None = None
     changes: tuple[Change, ...] = ()
     """The owner's changes, the earliest first (rule K17)."""
+    display_restarts: bool = True
+    """Whether the displays start again from zero after the reference date (concept 15.2)."""
 
     def radiator(self, radiator_id: str) -> Radiator | None:
         for radiator in self.radiators:
@@ -1242,6 +1244,7 @@ OWN_PRICE_ENTITY: Final = "sensor.cave_costs_electricity_price"
 _TOP_KEYS: Final = {
     "version",
     "reference_date",
+    "display_restarts",
     "rooms",
     "radiators",
     "bills",
@@ -1847,6 +1850,12 @@ def parse(
         if _required(err, data, "", "reference_date")
         else None
     )
+    display_restarts = data.get("display_restarts", True)
+    if not isinstance(display_restarts, bool):
+        err.add(
+            "display_restarts",
+            f"must be true or false, but is {_describe(display_restarts)}",
+        )
     rooms = _rooms(err, data.get("rooms"), heating)
 
     radiators: list[Radiator] = []
@@ -1989,4 +1998,5 @@ def parse(
         cooling=cooling,
         electricity=electricity,
         changes=changes,
+        display_restarts=display_restarts,
     )

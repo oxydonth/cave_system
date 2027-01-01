@@ -20,7 +20,7 @@ from itertools import pairwise
 from typing import Any, Final, Literal
 
 from .language import Date, Num, Stamp
-from .schema import CostsConfig, Radiator
+from .schema import CostsConfig, Device, Radiator
 from .texts import say
 
 SOURCE_SERVICE: Final = "service"
@@ -88,6 +88,30 @@ def boundaries(
         if instant > after:
             found.append(instant)
         year += 1
+
+
+def last_boundary(reference: tuple[int, int], at: datetime, tz: tzinfo) -> datetime:
+    """The end of the last reference date at or before ``at``."""
+    year = at.astimezone(tz).year
+    while (instant := boundary(reference, year, tz)) > at:
+        year -= 1
+    return instant
+
+
+def device_before(radiator: Radiator, instant: datetime, tz: tzinfo) -> Device | None:
+    """The allocator in service on the reference date that ended at ``instant``."""
+    return radiator.device_on((instant - timedelta(seconds=1)).astimezone(tz).date())
+
+
+def opening_boundary(
+    config: CostsConfig, radiator: Radiator, first: datetime, tz: tzinfo
+) -> datetime | None:
+    """The reference date whose value a radiator's first reading needs: on displays that keep
+    counting, the last one before it, when an allocator was on the radiator by then."""
+    if config.display_restarts:
+        return None
+    instant = last_boundary(config.reference_date, first, tz)
+    return instant if device_before(radiator, instant, tz) is not None else None
 
 
 def day_start(day: date, tz: tzinfo) -> datetime:
@@ -291,9 +315,17 @@ class Ledger:
         self, config: CostsConfig, radiator: Radiator, tz: tzinfo
     ) -> list[tuple[datetime, Reading]]:
         """The reference dates between two readings whose value has not been entered, with the
-        first reading after each: the one to enter it with (rule K3)."""
+        first reading after each: the one to enter it with (rule K3). On displays that keep
+        counting also the one before the first reading, which the count starts from."""
         missing: list[tuple[datetime, Reading]] = []
         active = self.active(radiator.id)
+        if active:
+            opening = opening_boundary(config, radiator, active[0].time, tz)
+            if (
+                opening is not None
+                and self.reference_value(radiator.id, opening, config.reference_date, tz) is None
+            ):
+                missing.append((opening, active[0]))
         for before, after in pairwise(active):
             for instant in boundaries(config.reference_date, tz, before.time, after.time):
                 if self.reference_value(radiator.id, instant, config.reference_date, tz) is None:
@@ -467,7 +499,11 @@ def _check(
     device_start = day_start(device.start, tz)
 
     since = previous.time if previous is not None else device_start
+    if previous is None and not config.display_restarts:
+        # The count starts at the last reference date, also with an exchange since then.
+        since = day_start(radiator.start, tz)
     crossed = boundaries(config.reference_date, tz, since, at)
+    restarted = bool(crossed) and config.display_restarts
     status: Status = "recorded"
     reason = ""
     needs_reference = False
@@ -479,18 +515,35 @@ def _check(
             False,
         )
 
+    if not config.display_restarts:
+        opening = last_boundary(config.reference_date, at, tz)
+        needs_reference = (
+            previous is None
+            and bool(crossed)
+            and reference_value is None
+            and not any(
+                r.reference_value is not None
+                and last_boundary(config.reference_date, r.time, tz) == opening
+                for r in active
+            )
+        )
+        refusal = _check_keeps_counting(
+            config, radiator, device, active, at, value, reference_value, tz
+        )
+        if refusal is not None:
+            return "refused", refusal, False
+
     if previous is not None:
         previous_device = radiator.device_on(previous.time.astimezone(tz).date())
         exchanged = previous_device is not None and previous_device.index != device.index
         if crossed:
             needs_reference = reference_value is None
-            last_boundary = crossed[-1]
             boundary_device = radiator.device_on(
-                (last_boundary - timedelta(seconds=1)).astimezone(tz).date()
+                (crossed[-1] - timedelta(seconds=1)).astimezone(tz).date()
             )
             if (
                 reference_value is not None
-                and len(crossed) == 1
+                and (len(crossed) == 1 or not config.display_restarts)
                 and boundary_device is not None
                 and boundary_device.index == previous_device.index  # type: ignore[union-attr]
                 and reference_value < previous.value
@@ -505,6 +558,7 @@ def _check(
                     ),
                     False,
                 )
+        if restarted:
             if (
                 exchanged
                 and boundaries(config.reference_date, tz, device_start, at) == []
@@ -537,7 +591,7 @@ def _check(
                 return (
                     "refused",
                     say(
-                        "below_previous",
+                        "below_previous" if config.display_restarts else "below_previous_ever",
                         value=_shown(value),
                         previous=_shown(previous.value),
                         when=_when(previous.time, tz),
@@ -555,7 +609,7 @@ def _check(
                     when=_when(previous.time, tz),
                     limit=_shown(config.max_units_per_day),
                 )
-    elif not crossed and value < device.start_value:
+    elif not restarted and value < device.start_value:
         return (
             "refused",
             say(
@@ -569,7 +623,9 @@ def _check(
 
     if following is not None:
         following_device = radiator.device_on(following.time.astimezone(tz).date())
-        same_period = not boundaries(config.reference_date, tz, at, following.time)
+        same_period = not config.display_restarts or not boundaries(
+            config.reference_date, tz, at, following.time
+        )
         if (
             same_period
             and following_device is not None
@@ -587,3 +643,53 @@ def _check(
                 False,
             )
     return status, reason, needs_reference
+
+
+def _check_keeps_counting(
+    config: CostsConfig,
+    radiator: Radiator,
+    device: Device,
+    active: list[Reading],
+    at: datetime,
+    value: Fraction,
+    reference_value: Fraction | None,
+    tz: tzinfo,
+) -> str | None:
+    """Why a value cannot be right on a display that never goes down, by the reference-date
+    values: the one entered with it, and those entered with the readings around it."""
+    if reference_value is not None:
+        owner = device_before(radiator, last_boundary(config.reference_date, at, tz), tz)
+        if owner is not None and reference_value < owner.start_value:
+            return say(
+                "below_start",
+                value=_shown(reference_value),
+                start=_shown(owner.start_value),
+                serial=owner.serial,
+            )
+        if owner is not None and owner.index < len(radiator.exchanges):
+            final = radiator.exchanges[owner.index].final_value
+            if reference_value > final:
+                return say(
+                    "reference_above_final",
+                    value=_shown(reference_value),
+                    final=_shown(final),
+                    serial=owner.serial,
+                )
+        if owner is not None and owner.index == device.index and reference_value > value:
+            return say("reference_higher", value=_shown(reference_value), current=_shown(value))
+    for reading in active:
+        known = reading.reference_value
+        if known is None:
+            continue
+        instant = last_boundary(config.reference_date, reading.time, tz)
+        owner = device_before(radiator, instant, tz)
+        if owner is None or owner.index != device.index:
+            continue
+        if (value < known) if instant <= at else (value > known):
+            return say(
+                "against_reference",
+                value=_shown(value),
+                known=_shown(known),
+                day=Date((instant - timedelta(seconds=1)).astimezone(tz).date()),
+            )
+    return None

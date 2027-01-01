@@ -561,8 +561,8 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         **_no(_FORMAT, "version"),
         **_no(
             "part of the costs, which the file's own row is",
-            "advance_payment bills outdoor_temperatures prices radiators readings "
-            "reference_date reminder rooms",
+            "advance_payment bills display_restarts outdoor_temperatures prices radiators "
+            "readings reference_date reminder rooms",
         ),
         "cooling": "costs_cooling",
         "electricity": "costs_electricity",

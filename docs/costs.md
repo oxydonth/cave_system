@@ -25,6 +25,22 @@ Around the reference date (the "Stichtag", 31 December unless your bill says oth
 note the **reference-date value**, the one shown after **M**: the display starts again from
 zero after the reference date, and that value closes the old period.
 
+**Check whether yours really do.** Some allocators keep counting: early in the new period the
+current value is then a little above the value after **M** instead of close to zero. Write
+`display_restarts: false` into `costs.yaml` (section 6) and apply it **before** you enter the
+first reading of the new period. Otherwise the whole value counts as used since the reference
+date. Applied later it still puts the figures right; the stored curve of a radiator follows
+with the next reading you enter or correct by hand.
+
+With this key the count starts at the reference-date value as well. If an allocator was already
+installed on the last reference date before your **first** reading, the system asks for that
+value too, and shows no units up to that reading until it has it. The display still shows it
+after **M** until the next reference date. A first reading entered on the phone is
+answered with the request. For readings that were there before the key, the costs view says that
+the value is missing: call `cave_costs.correct_reading` with `radiator`, `reference_value` and,
+when there are newer readings, the `reading_id` of the first one. If you no longer know the value, only that first
+period stays without a figure.
+
 ## 2. Reading the QUNDIS Q caloric 5.5
 
 Your allocators are QUNDIS Q caloric 5.5 in their C-mode radio variant: the label reads
@@ -134,7 +150,8 @@ reference date and, per radiator, an `id`, the room (a room of `heating.yaml`, o
 own declared under `rooms` for a radiator without a thermostat), and its allocator with the
 serial number as on the label and the day it was installed. Leave out what you do not know: a
 scale, factor or price left out is valid, and the figures say "not priced". The reference has
-every key. A minimal file:
+every key. If the displays keep counting after the reference date (section 1), add
+`display_restarts: false`. A minimal file:
 
 ```yaml
 version: 1

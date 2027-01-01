@@ -7,7 +7,9 @@ each reading; at the end of every reference date, the reference-date value (the 
 before it starts again from zero) and the zero it starts from; at every exchange, the old
 device's final value and the new device's start value. Between two neighbours of the chain the
 display counted their difference, except where it started again (a reset or a new device),
-which counts nothing. A difference whose value is missing (a reference-date value not entered)
+which counts nothing. Displays that keep counting over the reference date
+(``display_restarts: false``) have no such zero: the new period counts on from the
+reference-date value. A difference whose value is missing (a reference-date value not entered)
 is unknown, and so is every sum that contains it: nothing is guessed. The chain begins where the
 display started counting the period of the first reading: the end of the last reference date
 before it, where the allocator in service then started from zero, or the start of a first
@@ -145,7 +147,7 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
     if not readings:
         return Chain(radiator, (), ())
     first, last = readings[0].time, readings[-1].time
-    start = _counting_start(config, radiator, first, tz)
+    start = _counting_start(config, radiator, ledger, first, tz)
     links: list[Link] = [start]
     for reading in readings:
         device = radiator.device_on(_local_day(reading.time, tz))
@@ -159,7 +161,8 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
             continue
         value = ledger.reference_value(radiator.id, instant, config.reference_date, tz)
         links.append(Link(instant, _ORDER["reference"], device, value, "reference"))
-        links.append(Link(instant, _ORDER["reset"], device, Fraction(0), "reset"))
+        if config.display_restarts:
+            links.append(Link(instant, _ORDER["reset"], device, Fraction(0), "reset"))
     devices = radiator.devices
     for index, exchange in enumerate(radiator.exchanges):
         instant = day_start(exchange.day, tz)
@@ -197,13 +200,17 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
     return Chain(radiator, tuple(links), tuple(steps))
 
 
-def _counting_start(config: CostsConfig, radiator: Radiator, first: datetime, tz: tzinfo) -> Link:
+def _counting_start(
+    config: CostsConfig, radiator: Radiator, ledger: Ledger, first: datetime, tz: tzinfo
+) -> Link:
     """Where the display started counting the period of the first reading (concept section
     15.2: the current value is the consumption of the running period): the end of the last
     reference date before it, where the allocator in service then started again from zero; or,
     when the radiator's first allocator started after that, its start with its start value.
     Exchanges between this start and the first reading join the chain with their known final
-    and start values, so an allocator replaced in the meantime is counted too."""
+    and start values, so an allocator replaced in the meantime is counted too. A display that
+    keeps counting stood at its reference-date value there, which is unknown until it is
+    entered with the first reading."""
     year = first.astimezone(tz).year + 1
     reset = boundary(config.reference_date, year, tz)
     while reset > first:
@@ -215,6 +222,9 @@ def _counting_start(config: CostsConfig, radiator: Radiator, first: datetime, tz
         return Link(
             day_start(device.start, tz), _ORDER["start"], device, device.start_value, "start"
         )
+    if not config.display_restarts:
+        value = ledger.reference_value(radiator.id, reset, config.reference_date, tz)
+        return Link(reset, _ORDER["reference"], device, value, "reference")
     return Link(reset, _ORDER["reset"], device, Fraction(0), "reset")
 
 

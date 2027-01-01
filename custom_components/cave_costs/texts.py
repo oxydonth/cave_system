@@ -39,9 +39,9 @@ TEXTS: Final = {
         "wurde. Siehe Kostenansicht.",
     ),
     "reference": both(
-        "{name}: a reference date lies between this reading and the one before. Enter the "
+        "{name}: this reading needs the value of the reference date before it. Enter the "
         'reference-date value, the one the display shows after "M".',
-        "{name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den "
+        "{name}: Zu dieser Ablesung fehlt der Wert vom Stichtag davor. Gib den "
         "Stichtagswert ein (den das Display nach „M“ zeigt).",
     ),
     "reference_persistent": both(
@@ -89,6 +89,30 @@ TEXTS: Final = {
         "reference date",
         "der Stichtagswert {value} ist kleiner als {previous}, abgelesen am {when} vor dem "
         "Stichtag",
+    ),
+    "reference_higher": both(
+        "the reference-date value {value} is higher than the current value {current}, but these "
+        "displays keep counting after the reference date",
+        "der Stichtagswert {value} ist größer als der aktuelle Wert {current}, aber diese "
+        "Displays zählen nach dem Stichtag weiter",
+    ),
+    "reference_above_final": both(
+        "the reference-date value {value} is higher than the final value {final} of the "
+        "allocator {serial}",
+        "der Stichtagswert {value} ist größer als der Endwert {final} des Verteilers {serial}",
+    ),
+    "against_reference": both(
+        "{value} does not fit the reference-date value {known} of {day}: these displays only "
+        "count up",
+        "{value} passt nicht zum Stichtagswert {known} vom {day}: Diese Displays zählen nur hoch",
+    ),
+    "below_previous_ever": both(
+        "{value} is lower than {previous}, read on {when}. These displays keep counting after the "
+        "reference date (display_restarts: false in costs.yaml); a lower value is accepted only "
+        "after an exchange of the allocator, entered in costs.yaml and applied",
+        "{value} ist kleiner als {previous}, abgelesen am {when}. Diese Displays zählen auch nach "
+        "dem Stichtag weiter (display_restarts: false in costs.yaml); ein kleinerer Wert geht nur "
+        "nach einem in costs.yaml eingetragenen und angewendeten Gerätetausch",
     ),
     "below_start": both(
         "{value} is lower than the start value {start} of the allocator {serial}",
