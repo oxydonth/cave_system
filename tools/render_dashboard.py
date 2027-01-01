@@ -5976,7 +5976,7 @@ def wall_card(home: Home, files: Loaded) -> Card:
     if home.rooms:
         found["home_mode"] = HOME_MODE
     if offers_on_our_way(home):
-        # For a phone that opens this page; on the wall it is hidden, as somebody is home there.
+        # For a phone that opens this page, under the conditions of the start view.
         found["on_our_way"] = (
             {"entity": ON_OUR_WAY, "occupied": OCCUPIED}
             | ({"holiday": HOLIDAY_SENSOR} if home.holiday else {})
