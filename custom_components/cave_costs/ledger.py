@@ -516,7 +516,17 @@ def _check(
         )
 
     if not config.display_restarts:
-        needs_reference = previous is None and reference_value is None and bool(crossed)
+        opening = last_boundary(config.reference_date, at, tz)
+        needs_reference = (
+            previous is None
+            and bool(crossed)
+            and reference_value is None
+            and not any(
+                r.reference_value is not None
+                and last_boundary(config.reference_date, r.time, tz) == opening
+                for r in active
+            )
+        )
         refusal = _check_keeps_counting(
             config, radiator, device, active, at, value, reference_value, tz
         )
@@ -528,9 +538,8 @@ def _check(
         exchanged = previous_device is not None and previous_device.index != device.index
         if crossed:
             needs_reference = reference_value is None
-            last_boundary = crossed[-1]
             boundary_device = radiator.device_on(
-                (last_boundary - timedelta(seconds=1)).astimezone(tz).date()
+                (crossed[-1] - timedelta(seconds=1)).astimezone(tz).date()
             )
             if (
                 reference_value is not None
@@ -657,6 +666,15 @@ def _check_keeps_counting(
                 start=_shown(owner.start_value),
                 serial=owner.serial,
             )
+        if owner is not None and owner.index < len(radiator.exchanges):
+            final = radiator.exchanges[owner.index].final_value
+            if reference_value > final:
+                return say(
+                    "reference_above_final",
+                    value=_shown(reference_value),
+                    final=_shown(final),
+                    serial=owner.serial,
+                )
         if owner is not None and owner.index == device.index and reference_value > value:
             return say("reference_higher", value=_shown(reference_value), current=_shown(value))
     for reading in active:

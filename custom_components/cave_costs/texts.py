@@ -39,9 +39,9 @@ TEXTS: Final = {
         "wurde. Siehe Kostenansicht.",
     ),
     "reference": both(
-        "{name}: a reference date lies between this reading and the one before. Enter the "
+        "{name}: this reading needs the value of the reference date before it. Enter the "
         'reference-date value, the one the display shows after "M".',
-        "{name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den "
+        "{name}: Zu dieser Ablesung fehlt der Wert vom Stichtag davor. Gib den "
         "Stichtagswert ein (den das Display nach „M“ zeigt).",
     ),
     "reference_persistent": both(
@@ -95,6 +95,11 @@ TEXTS: Final = {
         "displays keep counting after the reference date",
         "der Stichtagswert {value} ist größer als der aktuelle Wert {current}, aber diese "
         "Displays zählen nach dem Stichtag weiter",
+    ),
+    "reference_above_final": both(
+        "the reference-date value {value} is higher than the final value {final} of the "
+        "allocator {serial}",
+        "der Stichtagswert {value} ist größer als der Endwert {final} des Verteilers {serial}",
     ),
     "against_reference": both(
         "{value} does not fit the reference-date value {known} of {day}: these displays only "

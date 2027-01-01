@@ -11,7 +11,8 @@ import pytest
 from custom_components.cave_costs import model, radio, report
 from custom_components.cave_costs.ledger import Ledger, Outcome, day_start
 from custom_components.cave_costs.schema import ConfigError
-from tests.cave_costs.synthetic import NOW, REPLACEMENT, TZ, at, config_data, load, record
+from tests.cave_costs.synthetic import LIVING, NOW, REPLACEMENT, TZ, at, config_data, load, record
+from tests.cave_costs.test_radio import payload
 
 KEEPS = load(config_data(display_restarts=False))
 RESTARTS = load(config_data())
@@ -237,3 +238,51 @@ def test_the_key_takes_only_true_or_false(value: object) -> None:
 def test_displays_restart_unless_the_file_says_otherwise() -> None:
     assert RESTARTS.display_restarts
     assert not KEEPS.display_restarts
+
+
+def _exchanged_in_february() -> Any:
+    data = config_data(display_restarts=False, radio={"driver": "qcaloric"})
+    data["radiators"][0]["exchanges"] = [
+        {"date": "2026-02-10", "final_value": 1520, "serial": REPLACEMENT}
+    ]
+    return load(data)
+
+
+@pytest.mark.parametrize("first", [at(2026, 1, 5), at(2026, 3, 1)])
+def test_a_new_allocators_telegram_does_not_answer_for_the_old_one(first: Any) -> None:
+    config = _exchanged_in_february()
+    ledger = Ledger()
+    value = 1504 if first.month == 1 else 30
+    assert _enter(ledger, value, config=config, when=first).needs_reference
+    receiver = radio.RadioReceiver(config)
+    message = payload(REPLACEMENT, 31, set_date="2025-12-31", consumption_at_set_date_hca=0)
+    decision = receiver.on_telegram(REPLACEMENT, message, ledger, at(2026, 3, 2), TZ)
+    assert decision is not None
+    assert decision.complete is None
+    assert len(ledger.missing_reference_values(config, config.radiators[0], TZ)) == 1
+
+
+def test_the_allocators_own_later_telegram_completes_the_first_reading() -> None:
+    config = load(config_data(display_restarts=False, radio={"driver": "qcaloric"}))
+    ledger = Ledger()
+    _enter(ledger, 1504, config=config)
+    message = payload(LIVING, 1506, set_date="2025-12-31", consumption_at_set_date_hca=1500)
+    decision = radio.RadioReceiver(config).on_telegram(LIVING, message, ledger, at(2026, 1, 2), TZ)
+    assert decision is not None
+    assert decision.complete is not None
+    assert decision.complete.value == 1504
+
+
+def test_a_reference_date_value_above_the_old_allocators_final_value_is_refused() -> None:
+    config = _exchanged_in_february()
+    outcome = _enter(Ledger(), 30, 1600, config=config, when=at(2026, 3, 1))
+    assert outcome.status == "refused"
+    assert "higher than the final value 1520" in outcome.reason
+
+
+def test_a_reading_before_the_first_asks_for_no_value_that_is_known() -> None:
+    ledger = Ledger()
+    _enter(ledger, 1504, 1500, when=at(2026, 1, 5))
+    outcome = _enter(ledger, 1502, when=at(2026, 1, 2))
+    assert (outcome.status, outcome.needs_reference) == ("recorded", False)
+    assert ledger.missing_reference_values(KEEPS, KEEPS.radiators[0], TZ) == []

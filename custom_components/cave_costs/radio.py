@@ -38,7 +38,7 @@ from fractions import Fraction
 from typing import Final
 
 from .language import Date, Num, Stamp
-from .ledger import Ledger, Reading, boundaries, boundary, number_text
+from .ledger import Ledger, Reading, boundaries, boundary, device_before, number_text
 from .schema import CostsConfig, Radiator
 from .texts import say, source
 
@@ -361,7 +361,14 @@ class RadioReceiver:
         if telegram.reference_value is not None and telegram.reference_date is not None:
             end = boundary(self.config.reference_date, telegram.reference_date.year, tz)
             for instant, reading in ledger.missing_reference_values(self.config, radiator, tz):
-                if instant == end and allocator.reference is None:
+                owner = device_before(radiator, instant, tz)
+                if (
+                    instant == end
+                    and allocator.reference is None
+                    # Not the value of an allocator that came after that reference date.
+                    and owner is not None
+                    and owner.serial == serial
+                ):
                     decision.complete = reading
         return decision
 

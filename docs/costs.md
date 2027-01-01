@@ -35,9 +35,10 @@ with the next reading you enter or correct by hand.
 With this key the count starts at the reference-date value as well. If an allocator was already
 installed on the last reference date before your **first** reading, the system asks for that
 value too, and shows no units up to that reading until it has it. The display still shows it
-after **M** until the next reference date. Answer the request on the phone, or call
-`cave_costs.correct_reading` with `radiator`, `reference_value` and, when there are newer
-readings, the `reading_id` of the first one. If you no longer know the value, only that first
+after **M** until the next reference date. A first reading entered on the phone is
+answered with the request. For readings that were there before the key, the costs view says that
+the value is missing: call `cave_costs.correct_reading` with `radiator`, `reference_value` and,
+when there are newer readings, the `reading_id` of the first one. If you no longer know the value, only that first
 period stays without a figure.
 
 ## 2. Reading the QUNDIS Q caloric 5.5
