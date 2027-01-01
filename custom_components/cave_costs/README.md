@@ -72,6 +72,8 @@ written. Serial numbers are written in quotes, as on the display. Dates are `YYY
 ```yaml
 version: 1
 reference_date: "12-31"          # the Stichtag: the billing period ends with this day (MM-DD)
+display_restarts: true           # optional, default true; false when the displays do not start
+                                 # again from zero after the reference date but keep counting
 
 rooms:                           # optional
   - id: bedroom                  # a room of heating.yaml: only to give its floor area

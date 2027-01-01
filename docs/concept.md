@@ -3655,6 +3655,8 @@ The display durations and the marks "MD" and "M" of the QUNDIS row are from QUND
 
 What follows for reading a display: the value to take is the **current value**, the consumption of the running period.
 At the reference date the current value starts again from zero and the old one becomes the reference-date value, which is what the bill uses; a reading just after the reference date therefore needs both.
+Not every device does that: on 1 January 2027 the owner's Q caloric 5.5 still counted on from the reference-date value instead of from zero.
+For such displays the file says `display_restarts: false` (15.9): the new period is then the current value minus the reference-date value, a lower value is refused after the reference date as well (only an exchange explains one), a reference-date value above the current value is refused, and the bound on units a day (K3) holds across the reference date too.
 Whether a display is in the unit or the product scale shows on the display (some mark it) and on the bill.
 How the check values are computed is not published in what was read, so the system cannot verify them; it stores one if the owner enters it, for comparison with the provider's reading.
 An allocator is replaced when its battery ends (QUNDIS gives 10 years), when it fails, or with its radiator; a new radiator can also bring a new rating factor.
@@ -3874,6 +3876,7 @@ Work package 84 added `cave_costs.month` (rules Y8 to Y13 of section 5.8): per r
 |---|---|
 | `version` | `1`. Required. |
 | `reference_date` | The day the billing period ends, `"MM-DD"`, a day of every year. Required. |
+| `display_restarts` | Optional, `true` (the default) or `false`: whether the displays start again from zero after the reference date (15.2). It holds for all radiators and all years. A release before the key refuses the file. |
 | `rooms` | Optional; the ids `home` and `base` are reserved. Per room `id`, `name` and `area` (square metres): an `id` of `heating.yaml` only to give its area, or a room of its own (with a `name`) for a radiator without a thermostat. With every room's area the base share is spread over the rooms, otherwise it is shown for the flat only. |
 | `radiators` | Required, at least one. Per radiator `id` (an ASCII slug that fixes the entity IDs, different from every room's id), `name`, `room`, `allocator` (`serial` in quotes as on the display, `from` the day it was installed, `start_value`), `exchanges` (each `date`, `final_value` of the old device, `serial` and `start_value` of the new one) and `ratings`: ranges of validity (`from`, `to` except on the last, `scale` `unit` or `product`, `factor`), each beginning at a device's start, without overlap or gap, scale and factor each left out while unknown. |
 | `bills` | Optional. Per bill `from` and `to` (a reference date), `price_per_unit`, `base_share`, `heating_total` (hot water excluded), and `allocators`: per line `serial`, `rated_units` as printed (in quotes to keep the last digit), optionally `reading` and `factor`. Periods do not overlap. |
@@ -3923,6 +3926,7 @@ The readings are also long-term statistics, one per radiator: the external stati
 The cooling's counted energy is the external statistic `cave_costs:<room>_cooling_energy` (kWh, each hour's energy and the running sum; a held hour counts nothing), written whole from the storage at every start.
 
 Units are counted from where the radiator's display started counting the period of its first reading: the end of the last reference date before it, where the allocator in service then started again from zero (its current value is the consumption of the running period, 15.2), or, for a radiator whose first allocator was installed after that, its start with its start value.
+With `display_restarts: false` the display stood at its reference-date value there instead: the units up to the first reading are unknown until that value is entered with it.
 Exchanges in between are counted with their final and start values.
 So a billed period in which readings begin counts from its start, as the bill does, also across an exchange before the first reading.
 An exchange is recorded in the file (`exchanges`) and applied before the new allocator's first reading; until then that reading is refused as lower than the one before, with a reason that says so.

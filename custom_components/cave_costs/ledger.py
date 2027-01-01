@@ -468,6 +468,7 @@ def _check(
 
     since = previous.time if previous is not None else device_start
     crossed = boundaries(config.reference_date, tz, since, at)
+    restarted = bool(crossed) and config.display_restarts
     status: Status = "recorded"
     reason = ""
     needs_reference = False
@@ -478,6 +479,21 @@ def _check(
             say("no_boundary"),
             False,
         )
+
+    if reference_value is not None and not config.display_restarts:
+        boundary_device = radiator.device_on(
+            (crossed[-1] - timedelta(seconds=1)).astimezone(tz).date()
+        )
+        if (
+            boundary_device is not None
+            and boundary_device.index == device.index
+            and reference_value > value
+        ):
+            return (
+                "refused",
+                say("reference_higher", value=_shown(reference_value), current=_shown(value)),
+                False,
+            )
 
     if previous is not None:
         previous_device = radiator.device_on(previous.time.astimezone(tz).date())
@@ -505,6 +521,7 @@ def _check(
                     ),
                     False,
                 )
+        if restarted:
             if (
                 exchanged
                 and boundaries(config.reference_date, tz, device_start, at) == []
@@ -537,7 +554,7 @@ def _check(
                 return (
                     "refused",
                     say(
-                        "below_previous",
+                        "below_previous" if config.display_restarts else "below_previous_ever",
                         value=_shown(value),
                         previous=_shown(previous.value),
                         when=_when(previous.time, tz),
@@ -555,7 +572,7 @@ def _check(
                     when=_when(previous.time, tz),
                     limit=_shown(config.max_units_per_day),
                 )
-    elif not crossed and value < device.start_value:
+    elif not restarted and value < device.start_value:
         return (
             "refused",
             say(
@@ -569,7 +586,9 @@ def _check(
 
     if following is not None:
         following_device = radiator.device_on(following.time.astimezone(tz).date())
-        same_period = not boundaries(config.reference_date, tz, at, following.time)
+        same_period = not config.display_restarts or not boundaries(
+            config.reference_date, tz, at, following.time
+        )
         if (
             same_period
             and following_device is not None

@@ -90,6 +90,20 @@ TEXTS: Final = {
         "der Stichtagswert {value} ist kleiner als {previous}, abgelesen am {when} vor dem "
         "Stichtag",
     ),
+    "reference_higher": both(
+        "the reference-date value {value} is higher than the current value {current}, but these "
+        "displays keep counting after the reference date",
+        "der Stichtagswert {value} ist größer als der aktuelle Wert {current}, aber diese "
+        "Displays zählen nach dem Stichtag weiter",
+    ),
+    "below_previous_ever": both(
+        "{value} is lower than {previous}, read on {when}. These displays keep counting after the "
+        "reference date (display_restarts: false in costs.yaml); a lower value is accepted only "
+        "after an exchange of the allocator, entered in costs.yaml and applied",
+        "{value} ist kleiner als {previous}, abgelesen am {when}. Diese Displays zählen auch nach "
+        "dem Stichtag weiter (display_restarts: false in costs.yaml); ein kleinerer Wert geht nur "
+        "nach einem in costs.yaml eingetragenen und angewendeten Gerätetausch",
+    ),
     "below_start": both(
         "{value} is lower than the start value {start} of the allocator {serial}",
         "{value} ist kleiner als der Startwert {start} des Verteilers {serial}",
