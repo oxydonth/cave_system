@@ -96,6 +96,11 @@ TEXTS: Final = {
         "der Stichtagswert {value} ist größer als der aktuelle Wert {current}, aber diese "
         "Displays zählen nach dem Stichtag weiter",
     ),
+    "against_reference": both(
+        "{value} does not fit the reference-date value {known} of {day}: these displays only "
+        "count up",
+        "{value} passt nicht zum Stichtagswert {known} vom {day}: Diese Displays zählen nur hoch",
+    ),
     "below_previous_ever": both(
         "{value} is lower than {previous}, read on {when}. These displays keep counting after the "
         "reference date (display_restarts: false in costs.yaml); a lower value is accepted only "

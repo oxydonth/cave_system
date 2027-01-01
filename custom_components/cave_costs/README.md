@@ -251,7 +251,10 @@ configuration.
   the first reading: the end of the last reference date before it, where the allocator in
   service then started from zero (its current value is the consumption of the running
   period), or, for a radiator whose first allocator was installed after that, its start with
-  its start value. Exchanges in between join the chain with their final and start values. A
+  its start value. Displays that keep counting (`display_restarts: false`) have no such zero:
+  the new period starts at the reference-date value, and so does the chain, which is unknown up
+  to the first reading until the value of the last reference date before it is entered with
+  that reading. Exchanges in between join the chain with their final and start values. A
   billed period in which the readings begin is therefore counted from its start, as the bill
   counts it.
 - **Rated units** are the displayed units times the factor of the device (unit scale), or the
@@ -530,7 +533,8 @@ set up, the problem sensor says so and everything else works.
   counts the period before (the allocator's clock is behind, or it has not rolled over yet). It is
   held: neither a reading nor a point of the statistic, until a telegram of the new period
   arrives. Recorded, its value would be the new period's first reading and refuse every later,
-  lower one for a year.
+  lower one for a year. Displays that keep counting are held alike: the telegram that shows the
+  reference date brings its value with it.
 - **Later telegrams of the day** change no reading: each adds a point to the radiator's
   statistic `cave_costs:<radiator>_units` at the start of its hour, so the statistic shows the
   day's course; the next entry rebuilds the statistic from the readings, which keeps the points

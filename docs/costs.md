@@ -29,7 +29,16 @@ zero after the reference date, and that value closes the old period.
 current value is then a little above the value after **M** instead of close to zero. Write
 `display_restarts: false` into `costs.yaml` (section 6) and apply it **before** you enter the
 first reading of the new period. Otherwise the whole value counts as used since the reference
-date.
+date. Applied later it still puts the figures right; the stored curve of a radiator follows
+with the next reading you enter or correct by hand.
+
+With this key the count starts at the reference-date value as well. If an allocator was already
+installed on the last reference date before your **first** reading, the system asks for that
+value too, and shows no units up to that reading until it has it. The display still shows it
+after **M** until the next reference date. Answer the request on the phone, or call
+`cave_costs.correct_reading` with `radiator`, `reference_value` and, when there are newer
+readings, the `reading_id` of the first one. If you no longer know the value, only that first
+period stays without a figure.
 
 ## 2. Reading the QUNDIS Q caloric 5.5
 

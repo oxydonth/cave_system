@@ -376,7 +376,8 @@ class RadioReceiver:
     ) -> bool:
         """Whether the telegram still counts the period before a reference date that ended
         since the reading before: its value belongs to that period, and recorded now it would be
-        the new period's first reading and refuse every later, lower one. An allocator whose
+        the new period's first reading and refuse every later, lower one (on displays that keep
+        counting it would lack the reference-date value). An allocator whose
         reference date is not the configured one is a problem of its own and is not held."""
         end = period_end_between(self.config, ledger, radiator, now, tz)
         if (
