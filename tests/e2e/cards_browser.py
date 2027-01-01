@@ -122,7 +122,7 @@ def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     )
     card = wall_card(home(), files)
     with speaking("de"):
-        german = wall_card(home(), Loaded(parcels=True, bins=True, warnings=True))["words"]
+        german = wall_card(home(), files)["words"]
     return without_language(card | {"words": card["words"] + german})
 
 

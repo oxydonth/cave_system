@@ -2590,7 +2590,7 @@ If it did, the home would count as occupied and the button would be hidden; with
 - **On our way** (section 5.21), in a home with `switch.cave_on_our_way`: under "Back home" a tile that switches it on, at once and without a question, since it ends by itself and is taken back at the same place.
   It is shown while the switch is `off`, the home mode is not `off`, guest mode is not on, and the home is set back: nobody home after the away delay, the home mode `away`, or a holiday in its phase `holiday`.
   While the switch is `on` a sentence stands there instead that says until when, and a tap on it switches it off.
-  The wall dashboard has none of it: whoever stands before it is home.
+  The wall dashboard and the neon look have it under the same conditions as one button that switches it on and, while it runs, off: on the wall it stays hidden, as whoever stands before it is home, and it is there for a phone that opens that page (the owner's decision of 1 January 2027).
 - **The page "Extras"** at `/cave-extras` (work package 102), generated from the applied copies, for administrators, with an entry in their sidebar.
   It lists every optional part in one sentence, with "Set up" or "Not set up" for the files, and beside it what the switch does ("acts", "switched off", "learns only" for the pre-heat, "warns only" for the mould guard) or "Set up, but not running" when the integration does not provide its entity; what it needs first; `key: {}` where that line is enough; and the file, key, helper or variable and the guide.
   The helpers of the messages to the phone and of the daily summary show only whether they hold anything, what is set on the server or on a device shows no state, and rows about persons (recipients, the pollen forecast, what is in a parcel) show none either.
@@ -2981,7 +2981,7 @@ flowchart LR
 
   | File | Services |
   |---|---|
-  | `cave-wall-card.js` | `climate.set_temperature`, `climate.set_preset_mode` (the rooms' `climate.cave_*`), `button.press` (their resume buttons), `homeassistant.toggle` (the lamps), `select.select_option` (`select.cave_home_mode`), `input_button.press` (only `input_button.cave_everything_off` and `input_button.cave_good_night`, work package 76) |
+  | `cave-wall-card.js` | `climate.set_temperature`, `climate.set_preset_mode` (the rooms' `climate.cave_*`), `button.press` (their resume buttons), `homeassistant.toggle` (the lamps), `select.select_option` (`select.cave_home_mode`), `input_button.press` (only `input_button.cave_everything_off` and `input_button.cave_good_night`, work package 76), `switch.turn_on` and `switch.turn_off` (only `switch.cave_on_our_way`, section 5.21) |
   | `cave-plan-card.js` | `homeassistant.toggle`, `input_button.press` (only `input_button.cave_tv_on` and `input_button.cave_tv_off`), `button.press` (only `button.cave_laundry_<id>_emptied` of the machines on the plan, L4) |
   | `cave-month-card.js` | `cave_heating.month`, `cave_costs.month`, `cave_laundry.month` |
   | `cave-parcels-card.js` | `cave_parcels.details` (work package 92), `cave_parcels.done` (work package 105) |

@@ -246,8 +246,8 @@ def test_hass_is_not_passed_on_by_its_setter() -> None:
     ("old", "new", "said"),
     [
         (
-            '"input_button.press": []};',
-            '"input_button.press": [], "lock.unlock": []};',
+            '"switch.turn_off": []};',
+            '"switch.turn_off": [], "lock.unlock": []};',
             "`_may`",
         ),
         ("if (!PATH.test(path)) return;", "", "`_go` must check"),

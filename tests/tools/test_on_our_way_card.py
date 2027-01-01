@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from tests.tools.parts import start_cards
-from tools.render_dashboard import build_dashboard, parse_home, render
+from tools.render_dashboard import build_dashboard, parse_home, render, wall_dashboard
 
 WAY = "switch.cave_on_our_way"
 GUEST = "input_boolean.guest_mode"
@@ -102,3 +102,29 @@ def test_it_reads_only_what_the_home_has() -> None:
     plain = {key: value for key, value in HOME.items() if key not in ("holiday", "guest_mode")}
     assert HOLIDAY not in str(cards(plain))
     assert GUEST not in str(cards(plain))
+
+
+def wall(data: dict[str, Any]) -> dict[str, Any]:
+    [view] = wall_dashboard(parse_home(data))["views"]
+    return dict(view["cards"][0])
+
+
+def test_the_wall_card_gets_the_switch_and_what_its_button_depends_on() -> None:
+    """Its conditions are those of the start view; the browser tests press it."""
+    found = wall(HOME)
+    assert found["on_our_way"] == {
+        "entity": WAY,
+        "occupied": OCCUPIED,
+        "holiday": HOLIDAY,
+        "guest": GUEST,
+    }
+    plain = {key: value for key, value in HOME.items() if key not in ("holiday", "guest_mode")}
+    assert wall(plain)["on_our_way"] == {"entity": WAY, "occupied": OCCUPIED}
+    assert "On our way" in str(found["words"])
+
+
+@pytest.mark.parametrize("changed", [{"presence": []}, {"rooms": [STAYS]}])
+def test_the_wall_card_of_a_home_without_the_switch_has_none_of_it(changed: dict[str, Any]) -> None:
+    found = wall({**HOME, **changed})
+    assert "on_our_way" not in found
+    assert "On our way" not in str(found)
