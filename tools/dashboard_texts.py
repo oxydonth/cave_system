@@ -1650,7 +1650,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "wall_winSeen": _("Watched: %s of %s rooms.", "Überwacht: %s von %s Räumen."),
     "wall_way": _("On our way", "Wir sind unterwegs"),
     "wall_wayWarm": _("Warm the rooms", "Räume aufheizen"),
-    "wall_wayRuns": _("Warming up, until %s. Tap to stop", "Heizt auf, bis %s. Tippen beendet"),
+    "wall_wayOn": _("Warming up, until %s. Tap to stop", "Heizt auf, bis %s. Tippen beendet"),
     "wall_tvOn": _("On", "An"),
     "wall_tvOff": _("Off", "Aus"),
     "wall_tvLost": _(

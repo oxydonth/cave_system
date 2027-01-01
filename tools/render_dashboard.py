@@ -5900,7 +5900,7 @@ WALL_WORDS: dict[str, tuple[str, ...]] = {
     "cameras": ("watching", "reportsNothing", "notWatching", "paused"),
     "everything_off": ("allOff", "lampsOn", "noLamp", "noneReached", "lampsLost"),
     "good_night": ("goodNight", "stays", "winOpen", "winMaybe", "winNone", "winSeen"),
-    "on_our_way": ("way", "wayWarm", "wayRuns"),
+    "on_our_way": ("way", "wayWarm", "wayOn"),
 }  # fmt: skip
 
 

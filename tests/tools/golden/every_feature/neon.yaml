@@ -90,5 +90,5 @@ views:
       - On our way
     - - en.wayWarm
       - Warm the rooms
-    - - en.wayRuns
+    - - en.wayOn
       - Warming up, until %s. Tap to stop

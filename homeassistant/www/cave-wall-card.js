@@ -380,16 +380,15 @@ class CaveWallCard extends HTMLElement {
       if (this._st(k.network)?.state === "not_home") s = "";
       const on = this._st(k.motion)?.state === "unavailable" ? "reportsNothing" : "watching";   // set to watch, but movements cannot arrive
       act(k.live ? `data-cam data-more="${esc(k.live)}"` : "data-cam", "mdi:cctv", k.name, this._t(s === "on" ? on : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
-    const w = c.on_our_way, s = this._st(w?.entity), is = (e, v) => this._st(e)?.state === v;  // Z2
-    if (s?.state === "on") act('data-way="off"', "mdi:home-clock", this._t("way"), this._t("wayRuns").replace("%s", new Date(s.attributes.until).toLocaleTimeString(this._locale, {timeStyle: "short"})), 6);
-    else if (s?.state === "off" && !is(c.home_mode, "off") && !is(w.guest, "on") && (is(w.occupied, "off") || is(c.home_mode, "away") || is(w.holiday, "holiday"))) act('data-way="on"', "mdi:home-clock-outline", this._t("way"), this._t("wayWarm"), 6);
+    const w = c.on_our_way, s = this._st(w?.entity), is = (e, v) => this._st(e)?.state === v, go = `data-go="${esc(c.settings_path)}"`;
+    if (s?.state === "on") act('data-way="off"', "mdi:home-clock", this._t("way"), this._t("wayOn").replace("%s", new Date(s.attributes.until).toLocaleTimeString(this._locale, {timeStyle: "short"})), 6);
+    else if (s?.state === "off" && m?.state !== "off" && !is(w.guest, "on") && (is(w.occupied, "off") || m?.state === "away" || is(w.holiday, "holiday"))) act('data-way="on"', "mdi:home-clock-outline", this._t("way"), this._t("wayWarm"), 6);
     if (c.home_mode) {
-      const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));
       else if (m.state === "off") act(go, "mdi:radiator-off", this._t("heatingOff"));
       else { const away = m.state === "away"; act(`data-mode="${away ? "auto" : "away"}"`, away ? "mdi:home-import-outline" : "mdi:home-export-outline", this._t(away ? "back" : "leaving"), this._t(away ? "lowered" : "lower")); }
     }
-    act(`data-go="${esc(c.settings_path)}"`, "mdi:cog", this._t("settings"));
+    act(go, "mdi:cog", this._t("settings"));
     this._put(this.$(".acts"), out.join("")); try { this.$("cave-tv-card")?.show(this._h, this._c); } catch {}
     this._night();
   }
@@ -459,7 +458,8 @@ class CaveWallCard extends HTMLElement {
     if (d.resume !== undefined) { this._pending = null; this._local = null; return this._call("button", "press", {entity_id: r.resume}); }
     if (d.lamp) return this._call("homeassistant", "toggle", {entity_id: d.lamp});
     if (d.press) return this._call("input_button", "press", {entity_id: d.press});
-    if (d.way) return this._call("switch", d.way === "on" ? "turn_on" : "turn_off", {entity_id: c.on_our_way.entity});
+    if (d.way === "on") return this._call("switch", "turn_on", {entity_id: c.on_our_way.entity});
+    if (d.way) return this._call("switch", "turn_off", {entity_id: c.on_our_way.entity});
     if (d.mode) { const was = this._st(c.home_mode)?.state; return this._ask(this._t(d.mode === "away" ? "askAway" : "askBack"),
       () => this._st(c.home_mode)?.state === was && this._call("select", "select_option", {entity_id: c.home_mode, option: d.mode})); }
     if (d.more) return this.dispatchEvent(new CustomEvent("hass-more-info", {bubbles: true, composed: true, detail: {entityId: d.more}}));
