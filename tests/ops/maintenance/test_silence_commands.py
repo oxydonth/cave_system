@@ -7,11 +7,26 @@ import tarfile
 
 import pytest
 
+from cave_ops.commands import _server
+
 from .test_backup import archives, backups  # noqa: F401  (backups is a fixture)
 
 TOKEN = "tk_notarealtokennotarealtoken"
 URL = f"https://:{TOKEN}@ntfy.example.invalid/example-4f9c27d1b8e3"
 OTHER = "https://ntfy.example.invalid/example-other"
+
+
+@pytest.fixture(autouse=True)
+def steady_free_space(monkeypatch):
+    """Two runs of ``status`` are compared line by line here, and what other programs write in
+    between must not show in the line with the free space."""
+    real = _server.free_bytes
+
+    def steady(path):
+        real(path)  # an unknown place stays unknown
+        return 82 * 1024**3
+
+    monkeypatch.setattr(_server, "free_bytes", steady)
 
 
 def set_variable(server, ctx, value: str) -> None:
